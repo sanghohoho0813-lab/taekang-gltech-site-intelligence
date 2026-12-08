@@ -20,13 +20,15 @@ import { cachedEntry, cachedState, rememberState } from "./stateCache";
 import { ROLE_LABEL } from "@/lib/domain/labels";
 import { createSeed } from "@/lib/data/seed";
 import { uid } from "@/lib/domain/ids";
+import { summarizeUa } from "@/lib/domain/device";
+import { hhmm } from "@/lib/domain/attendance";
 import { getDb, type Tx } from "./sql";
 import { createAppVapid, deliver, hasEnvVapid, pushReadyFor, vapidFor, vapidSubject } from "./push";
 import { noticesFor, type Notice } from "@/lib/domain/notify";
 import { COLLECTIONS, loadState, persistState } from "./state";
 import { authorize, fieldSiteIds, ForbiddenError, sanitizeResult, viewFor } from "./authz";
 import { photoWithdrawn } from "@/lib/domain/partnerFeed";
-import { canApprove, createSession, hashPassword, MEMBER_COLS, normalizeEmail, passwordProblem, toMember, type Member, type SignupStatus } from "./auth";
+import { canApprove, createSession, hashPassword, MEMBER_COLS, normalizeEmail, passwordProblem, toMember, verifyPassword, type Member, type SignupStatus } from "./auth";
 
 export async function getView(m: Member): Promise<{ rev: number; db: DemoDB }> {
   const db = await getDb();
@@ -96,6 +98,24 @@ export async function listActivity(m: Member, f: AuditFilter): Promise<{ logs: A
  * 전체 자료 백업 (대표 전용, 계약 4단계 인수인계) — 회사 데이터를 고객이 직접 보관할 수 있게 JSON으로 내려준다.
  * 비밀번호 해시·세션·QR 단말기 비밀값·중복 방지 키는 넣지 않는다. 사진 원본은 크기 때문에 제외(주소만) — DB 백업으로 보관.
  */
+/**
+ * 전체 자료 백업을 다 내려받았다고 기록 (D-96 · D-97) — 서버 전용 칸(serverMeta · 화면 데이터·백업에 안 나감)·활동 이력.
+ * 화면이 ‘백업 알림’을 바로 지우도록 rev를 올린다. 다운로드가 끝까지 간 뒤에만 부른다(중간에 끊기면 기록하지 않음 · /api/export).
+ */
+export async function recordBackup(m: Member, at = new Date()): Promise<void> {
+  if (m.role !== "ceo") throw new ForbiddenError("전체 자료 백업은 대표만 내려받을 수 있습니다.");
+  const db = await getDb();
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `insert into records (company_id, collection, id, site_id, data) values ($1, $2, $3, null, $4::jsonb)
+       on conflict (company_id, collection, id) do update set data = excluded.data, updated_at = now()`,
+      [m.companyId, META_COLLECTION, LAST_BACKUP_ID, JSON.stringify({ at: at.toISOString(), by: m.id })],
+    );
+    await appendActivity(tx, m.companyId, m.id, "전체 자료 백업을 내려받았습니다", "/data#backup", "backup");
+    await bumpRev(tx, m.companyId);
+  });
+}
+
 export async function exportCompany(m: Member): Promise<{ filename: string; body: string }> {
   if (m.role !== "ceo") throw new ForbiddenError("전체 자료 백업은 대표만 내려받을 수 있습니다.");
   const db = await getDb();
@@ -139,17 +159,6 @@ export async function exportCompany(m: Member): Promise<{ filename: string; body
     1,
   );
   const stamp = exportedAt.slice(0, 10).replace(/-/g, "");
-  // 마지막 백업 시각 (D-96) — 서버 전용 칸(serverMeta · 화면 데이터·백업에 안 나감)에 두고 활동 이력에도 남긴다.
-  // 화면이 ‘백업 알림’을 바로 지우도록 rev를 올린다 (같은 rev면 화면이 새 자료를 받지 않음)
-  await db.transaction(async (tx) => {
-    await tx.query(
-      `insert into records (company_id, collection, id, site_id, data) values ($1, $2, $3, null, $4::jsonb)
-       on conflict (company_id, collection, id) do update set data = excluded.data, updated_at = now()`,
-      [m.companyId, META_COLLECTION, LAST_BACKUP_ID, JSON.stringify({ at: exportedAt, by: m.id })],
-    );
-    await appendActivity(tx, m.companyId, m.id, "전체 자료 백업을 내려받았습니다", "/data#backup", "backup");
-    await bumpRev(tx, m.companyId);
-  });
   return { filename: `taekang_backup_${stamp}.json`, body };
 }
 
@@ -251,6 +260,32 @@ export async function runDailyJobs(now = new Date()): Promise<{ companies: numbe
   return { companies: companies.length, changed, warrantyNotices, briefs, pushed, failed };
 }
 
+// ───────────── 로그인 기록·본사 계정 로그인 알림 (D-97) ─────────────
+
+/** 로그인한 기기 요약 — 아이폰/안드로이드/PC + 브라우저 이름만 (주소·기기 고유값은 남기지 않음) */
+export function loginDevice(ua: string): string {
+  const u = summarizeUa(ua || "");
+  const kind = u.platform === "ios" ? "아이폰" : u.platform === "android" ? "안드로이드 휴대폰" : "PC";
+  return `${kind} · ${u.browser}`;
+}
+
+/**
+ * 비밀번호로 로그인하면 (D-97)
+ * - 활동 이력에 ‘로그인 — 기기’를 남긴다 (누가 언제 어떤 기기로 · 활동 이력에서 검색)
+ * - 대표·본사 관리자(회사 돈 숫자를 보는 계정)는 본인 휴대폰으로 알린다 — 본인이 아니면 비밀번호를 바꾸면 다른 기기 로그인이 모두 끊긴다
+ * rev는 올리지 않는다(로그인마다 모든 화면이 자료를 다시 받지 않게) — 활동 이력 화면은 DB에서 바로 찾는다.
+ */
+export async function recordLogin(m: Member, ua: string, now = new Date()): Promise<{ device: string; notified: number }> {
+  const device = loginDevice(ua);
+  const db = await getDb();
+  await db.transaction((tx) => appendActivity(tx, m.companyId, m.id, `로그인 — ${device}`, "/audit", "login"));
+  if (m.role !== "ceo" && m.role !== "manager") return { device, notified: 0 };
+  const r = await deliver(m.companyId, [
+    { to: [m.id], title: "내 계정에 새로 로그인했습니다", body: `${hhmm(now.toISOString())} · ${device}. 본인이 아니면 ‘내 계정’에서 비밀번호를 바꾸세요 — 다른 기기의 로그인이 모두 끊깁니다.`, url: "/account", tag: `login-${m.id}` },
+  ]);
+  return { device, notified: r.sent };
+}
+
 // ───────────── 회사 휴대폰 알림 켜기 (D-91) ─────────────
 
 export interface PushStatus {
@@ -338,6 +373,16 @@ export async function getPhoto(m: Member, id: string): Promise<{ mime: string; d
 }
 
 // ───────────── 최초 설정 ─────────────
+
+/** 로그인 전 화면(가입 신청·로그인)에 보일 회사 대표 번호 (D-97) — 회사가 공개용으로 넣은 번호만(현장 문의 휴대폰 번호는 아님) */
+export async function companyPublicPhone(): Promise<string | null> {
+  const db = await getDb();
+  const [row] = await db.query<{ settings: Partial<DemoDB["settings"]> | string | null }>(
+    `select cs.settings from companies c join company_state cs on cs.company_id = c.id order by c.created_at limit 1`,
+  );
+  const st = (typeof row?.settings === "string" ? JSON.parse(row.settings) : row?.settings) as Partial<DemoDB["settings"]> | null;
+  return st?.publicPhone?.trim() || null;
+}
 
 export async function needsSetup(): Promise<boolean> {
   const db = await getDb();
@@ -539,9 +584,17 @@ export interface SignupInfo {
   decidedBy?: string;
   decidedByName?: string;
   reason?: string;
+  conflict?: SignupConflict;
 }
 export type SignupKind = "field" | "manager" | "partner" | "other";
-export const SIGNUP_KIND_LABEL: Record<SignupKind, string> = { field: "현장 직원", manager: "본사 직원", partner: "발주처·협력사", other: "그 밖" };
+/** 승인 대기 중 같은 이메일·다른 비밀번호로 또 들어온 신청 (D-97) — 승인 담당이 전화로 본인 확인 */
+export interface SignupConflict {
+  at: string;
+  name: string;
+  phone: string;
+  kind: SignupKind;
+}
+export const SIGNUP_KIND_LABEL: Record<SignupKind, string> = { field: "현장 직원", manager: "본사 직원", partner: "발주처·협력사", other: "기타" };
 /** 승인 대기로 쌓아 둘 수 있는 신청 수 — 넘으면 새 신청을 받지 않는다 (장난 신청이 쌓이지 않게) */
 export const SIGNUP_PENDING_MAX = 30;
 /** 승인 안 함 기록은 30일, 처리 안 된 신청은 60일 뒤 지운다 (개인정보 · 매일 점검) */
@@ -555,7 +608,7 @@ function requireAdmin(m: Member) {
 /** 계정 추가·가입 승인/거절·일시 정지/다시 사용 — 대표 권한 또는 ‘가입 승인 담당’만 (D-90) */
 function requireApprover(m: Member) {
   requireAdmin(m);
-  if (!canApprove(m)) throw new ForbiddenError("가입 승인·계정 추가·일시 정지는 가입 승인 담당(대표 권한 또는 지정된 본사 담당)만 할 수 있습니다.");
+  if (!canApprove(m)) throw new ForbiddenError("가입 승인·계정 추가·일시 정지는 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 할 수 있습니다.");
 }
 
 async function bumpRev(tx: Tx, companyId: string) {
@@ -578,12 +631,12 @@ export async function listMembers(m: Member): Promise<MemberView[]> {
      from members where company_id = $1 order by active desc, role, name`,
     [m.companyId],
   );
-  // 승인 대기 신청의 휴대폰 번호는 승인 권한이 있는 사람에게만 (D-90)
+  // 가입 신청(승인 대기·승인 안 함)은 승인 담당에게만 — 동의 문구 ‘본사의 가입 승인 담당만 봅니다’와 같게 (D-97 점검: 일반 본사관리자에게 이름·이메일이 보였다)
   const approver = canApprove(m);
-  return rows.map((r) => {
+  return rows.filter((r) => approver || (r.signup_status !== "pending" && r.signup_status !== "rejected")).map((r) => {
     const x = toMember(r);
     const raw = typeof r.signup === "string" ? (JSON.parse(r.signup) as SignupInfo) : r.signup;
-    const signup = raw ? (approver ? raw : { ...raw, phone: "" }) : null;
+    const signup = raw ? (approver ? raw : { ...raw, phone: "", ...(raw.conflict ? { conflict: { ...raw.conflict, phone: "" } } : {}) }) : null;
     return {
       ...x,
       lockedUntil: r.locked_until && new Date(r.locked_until).getTime() > Date.now() ? new Date(r.locked_until).toISOString() : null,
@@ -701,8 +754,19 @@ export async function updateMember(m: Member, id: string, input: MemberInput): P
     const target = toMember(row);
     if (target.role === "ceo" && m.role !== "ceo") throw new ForbiddenError("대표 계정은 대표만 바꿀 수 있습니다.");
     if (input.role === "ceo" && m.role !== "ceo") throw new ForbiddenError("대표 권한은 대표만 부여할 수 있습니다.");
+    // 들이고 막는 일은 가입 승인 담당만 (D-90) — 비밀번호 초기화(새 임시 비밀번호 = 그 계정으로 들어갈 열쇠)·로그인 아이디(이메일)·역할 바꾸기도 같다.
+    // 그렇지 않으면 일반 본사관리자가 승인 담당 계정의 비밀번호를 초기화해 넘겨받거나, 남의 계정 이메일을 바꿔 새 사람을 들일 수 있었다 (D-97 보안 점검)
+    const changesEmail = input.email !== undefined && normalizeEmail(input.email) !== target.email;
+    const changesRole = input.role !== undefined && input.role !== target.role;
+    // 로그인 쪽지: 이미 자기 비밀번호를 쓰는 사람은 누구든 건드리지 않는다 (권한 안내보다 먼저 — 무엇이 문제인지 알 수 있게)
     if (input.password !== undefined && input.onlyIfMustChange === true && !target.mustChangePassword)
       throw new CommandError(`${target.name}님은 이미 첫 로그인을 마쳐 자기 비밀번호를 쓰고 있어 초기화하지 않았습니다.`, "STATE");
+    // 단, 로그인 쪽지(D-54): 아직 첫 로그인 전인 현장 직원·발주처의 임시 비밀번호를 새로 만드는 것은 일반 본사관리자도 된다 (쓰던 계정은 못 바꿈)
+    const slipReset = input.onlyIfMustChange === true && target.mustChangePassword && (target.role === "field" || target.role === "partner") && !target.approver;
+    if (((input.password !== undefined && !slipReset) || changesEmail || changesRole) && !canApprove(m))
+      throw new ForbiddenError("비밀번호 초기화·이메일·역할 바꾸기는 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 할 수 있습니다. (첫 로그인 전 현장 직원의 로그인 쪽지는 ‘시범 운영 준비 점검’에서 만들 수 있습니다)");
+    // 가입 승인 담당 지정·해제는 대표 권한만 (D-90) — 역할을 바꾸면 담당이 풀리므로 그 역할 바꾸기도 대표 권한만
+    if (target.approver && changesRole && m.role !== "ceo") throw new ForbiddenError("가입 승인 담당의 역할은 대표 권한만 바꿀 수 있습니다.");
     if (id === m.id && (input.active === false || (input.role && input.role !== m.role))) throw new ForbiddenError("본인 계정의 역할 변경·비활성화는 할 수 없습니다.");
     // 가입 신청은 ‘승인’·‘승인 안 함’으로만 처리한다 — 역할·현장을 정하지 않고 그냥 켜지지 않게 (D-90)
     const status = (row as { signup_status?: SignupStatus | null }).signup_status ?? null;
@@ -726,7 +790,7 @@ export async function updateMember(m: Member, id: string, input: MemberInput): P
     if (input.email !== undefined) set("email", normalizeEmail(input.email));
     if (input.name !== undefined) set("name", input.name.trim());
     if (input.title !== undefined) set("title", input.title.trim());
-    if (input.role !== undefined) set("role", input.role);
+    if (changesRole) set("role", input.role);
     if (input.siteIds !== undefined) set("site_ids", JSON.stringify(input.siteIds), "::jsonb");
     if (input.partnerSiteIds !== undefined) set("partner_site_ids", JSON.stringify(input.partnerSiteIds), "::jsonb");
     if (input.active !== undefined) set("active", input.active);
@@ -753,12 +817,12 @@ export async function updateMember(m: Member, id: string, input: MemberInput): P
       (input.name !== undefined || input.title !== undefined || input.email !== undefined) && "정보 수정",
     ].filter(Boolean);
     if (what.length) await appendActivity(tx, m.companyId, m.id, `사용자 변경 — ${target.name}: ${what.join(", ")}`);
-    // 비활성화·비밀번호 초기화·역할 변경 시 기존 로그인 세션을 끊는다
-    if (input.active === false || input.password !== undefined || input.role !== undefined) {
+    // 비활성화·비밀번호 초기화·역할 변경 시 기존 로그인 세션을 끊는다 — 같은 역할을 다시 보낸 것(직함·현장·승인 담당만 고침)은 역할 변경이 아니다 (D-97 점검)
+    if (input.active === false || input.password !== undefined || changesRole) {
       await tx.query(`delete from sessions where member_id = $1`, [id]);
     }
     // 비활성화·역할 변경 시 휴대폰 알림 구독도 지운다 (퇴사자 휴대폰에 회사 알림이 가지 않게)
-    if (input.active === false || input.role !== undefined) {
+    if (input.active === false || changesRole) {
       await tx.query(`delete from records where company_id = $1 and collection = 'pushSubscriptions' and data->>'userId' = $2`, [m.companyId, id]);
     }
     await bumpRev(tx, m.companyId);
@@ -808,22 +872,37 @@ export async function signUp(input: SignupRequest, now = new Date()): Promise<{ 
   if (Object.keys(errors).length) throw new CommandError(Object.values(errors)[0], "VALIDATION", errors);
 
   const db = await getDb();
+  // 느린 비밀번호 계산(scrypt)은 회사 잠금 밖에서 — 잠금 안에서 하면 그동안 회사의 모든 저장이 기다린다 (D-97 점검)
+  const hash = await hashPassword(input.password as string);
+  const [pre] = await db.query<{ password_hash: string }>(`select password_hash from members where email = $1`, [email]);
+  const preSame = pre ? await verifyPassword(String(input.password), pre.password_hash ?? "") : false;
   return db.transaction(async (tx) => {
     const [co] = await tx.query<{ id: string }>(`select id from companies order by created_at limit 1`);
     if (!co) throw new ForbiddenError("아직 회사 설정 전이라 가입 신청을 받을 수 없습니다.");
     // 같은 이메일로 동시에 두 번 눌러도 하나만 — 회사 단위로 잠근다
     await tx.query(`select rev from companies where id = $1 for update`, [co.id]);
-    const [dup] = await tx.query<{ signup_status: SignupStatus | null }>(`select signup_status from members where email = $1`, [email]);
-    if (dup)
-      throw new CommandError(
-        dup.signup_status === "pending"
-          ? "이미 가입 신청한 이메일입니다. 본사 승인을 기다려 주세요."
-          : dup.signup_status === "rejected"
-            ? "이 이메일은 가입이 승인되지 않았습니다. 잘못된 것이면 본사에 전화해 주세요."
-            : "이미 가입된 이메일입니다. 로그인 화면에서 로그인해 주세요.",
-        "DUPLICATE",
-        { email: "이미 있음" },
-      );
+    const [dup] = await tx.query<{ id: string; company_id: string; signup_status: SignupStatus | null; password_hash: string; signup: SignupInfo | string | null }>(
+      `select id, company_id, signup_status, password_hash, signup from members where email = $1`,
+      [email],
+    );
+    if (dup) {
+      // 같은 이메일 — 가입했는지·승인 대기인지 남이 알아낼 수 없게 새 신청과 같은 ‘신청을 받았습니다’로 답한다 (D-97 보안 점검)
+      // 승인 대기인데 다른 비밀번호로 또 신청 → 누군가 남의 이메일로 먼저 신청했을 수 있다: 승인 담당에게 ‘본인 확인 필요’로 보이고 알린다
+      const samePw = pre && pre.password_hash === dup.password_hash ? preSame : await verifyPassword(String(input.password), dup.password_hash ?? "");
+      if (dup.signup_status === "pending" && dup.company_id === co.id && !samePw) {
+        const info = (typeof dup.signup === "string" ? JSON.parse(dup.signup) : dup.signup) as SignupInfo;
+        const conflict: SignupConflict = { at: now.toISOString(), name, phone: phone!, kind: kind! };
+        await tx.query(`update members set signup = $2::jsonb, updated_at = now() where id = $1`, [dup.id, JSON.stringify({ ...info, conflict })]);
+        await appendActivity(tx, co.id, dup.id, `가입 신청 — 같은 이메일로 다른 비밀번호의 신청이 또 들어옴 (본인 확인 필요 · ${SIGNUP_KIND_LABEL[kind!]})`);
+        await bumpRev(tx, co.id);
+        const approvers = await tx.query<{ id: string }>(`select id from members where company_id = $1 and active = true and (role = 'ceo' or (role = 'manager' and approver = true))`, [co.id]);
+        return {
+          notices: approvers.length ? [{ to: approvers.map((a) => a.id), title: "가입 신청 — 본인 확인 필요", body: "같은 이메일로 신청이 두 번 들어왔습니다. 운영 관리 → 사용자 → 가입 신청에서 전화로 본인인지 확인한 뒤 승인해 주세요.", url: "/admin?tab=members#signups", tag: "signup" }] : [],
+          companyId: co.id,
+        };
+      }
+      return { notices: [], companyId: co.id };
+    }
     const [p] = await tx.query<{ n: number }>(`select count(*)::int as n from members where company_id = $1 and signup_status = 'pending'`, [co.id]);
     if (Number(p?.n ?? 0) >= SIGNUP_PENDING_MAX) throw new CommandError("가입 신청이 많이 밀려 있어 지금은 받을 수 없습니다. 본사에 전화해 주세요.", "STATE");
     const id = uid("u");
@@ -835,15 +914,16 @@ export async function signUp(input: SignupRequest, now = new Date()): Promise<{ 
       name,
       title,
       role: kind === "partner" ? "partner" : "field",
-      hash: await hashPassword(input.password as string),
+      hash,
       mustChange: false,
       signup: { phone: phone!, kind: kind!, note, requestedAt: now.toISOString() },
     });
-    await appendActivity(tx, co.id, id, `가입 신청 — ${name}${title ? ` ${title}` : ""} (${SIGNUP_KIND_LABEL[kind!]}) · 승인 대기`);
+    // 활동 이력은 지워지지 않고 백업에도 들어가므로 신청자 이름은 넣지 않는다 — 신청 자체는 기간이 지나면 지워진다 (D-97)
+    await appendActivity(tx, co.id, id, `가입 신청 1건 (${SIGNUP_KIND_LABEL[kind!]}) · 승인 대기`);
     await bumpRev(tx, co.id);
     const approvers = await tx.query<{ id: string }>(`select id from members where company_id = $1 and active = true and (role = 'ceo' or (role = 'manager' and approver = true))`, [co.id]);
     const notices: Notice[] = approvers.length
-      ? [{ to: approvers.map((a) => a.id), title: "가입 신청 — 승인 대기", body: `${name}${title ? ` ${title}` : ""} (${SIGNUP_KIND_LABEL[kind!]}) · 운영 관리 → 사용자에서 승인하거나 승인 안 함`, url: "/admin?tab=members#signups", tag: "signup" }]
+      ? [{ to: approvers.map((a) => a.id), title: "가입 신청 — 승인 대기", body: `가입 신청 1건 (${SIGNUP_KIND_LABEL[kind!]}) — 운영 관리 → 사용자 → 가입 신청에서 승인해 주세요.`, url: "/admin?tab=members#signups", tag: "signup" }]
       : [];
     return { notices, companyId: co.id };
   });
@@ -876,7 +956,7 @@ export async function decideSignup(m: Member, id: string, input: SignupDecision)
     const decided = { ...info, decidedAt: new Date().toISOString(), decidedBy: m.id, decidedByName: m.name };
     if (action === "delete") {
       await tx.query(`delete from members where id = $1`, [id]);
-      await appendActivity(tx, m.companyId, m.id, `가입 신청 지움 — ${row.name} (${status === "pending" ? "승인 대기" : "승인 안 함"})`);
+      await appendActivity(tx, m.companyId, m.id, `가입 신청 지움 (${status === "pending" ? "승인 대기" : "승인 안 함"})`);
       await bumpRev(tx, m.companyId);
       return { deleted: true as const };
     }
@@ -885,7 +965,7 @@ export async function decideSignup(m: Member, id: string, input: SignupDecision)
       const reason = text(input.reason, 200);
       await tx.query(`update members set signup_status = 'rejected', active = false, signup = $2::jsonb, updated_at = now() where id = $1`, [id, JSON.stringify({ ...decided, reason })]);
       await tx.query(`delete from sessions where member_id = $1`, [id]);
-      await appendActivity(tx, m.companyId, m.id, `가입 승인 안 함 — ${row.name}${reason ? ` (${reason})` : ""}`);
+      await appendActivity(tx, m.companyId, m.id, "가입 승인 안 함 (이유는 신청 기록에만 · 30일 뒤 지움)");
       await bumpRev(tx, m.companyId);
       return null;
     }
@@ -917,14 +997,18 @@ export async function decideSignup(m: Member, id: string, input: SignupDecision)
 export async function purgeSignups(now = new Date()): Promise<number> {
   const db = await getDb();
   const day = 86_400_000;
-  const rows = await db.query<{ id: string }>(
-    `delete from members
-      where (signup_status = 'rejected' and coalesce((signup->>'decidedAt')::timestamptz, updated_at) < $1)
-         or (signup_status = 'pending' and created_at < $2)
-      returning id`,
-    [new Date(now.getTime() - SIGNUP_REJECTED_KEEP_DAYS * day).toISOString(), new Date(now.getTime() - SIGNUP_PENDING_KEEP_DAYS * day).toISOString()],
-  );
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const rows = await tx.query<{ id: string; company_id: string }>(
+      `delete from members
+        where (signup_status = 'rejected' and coalesce((signup->>'decidedAt')::timestamptz, updated_at) < $1)
+           or (signup_status = 'pending' and created_at < $2)
+        returning id, company_id`,
+      [new Date(now.getTime() - SIGNUP_REJECTED_KEEP_DAYS * day).toISOString(), new Date(now.getTime() - SIGNUP_PENDING_KEEP_DAYS * day).toISOString()],
+    );
+    // 화면의 ‘가입 신청 N’·처리 대기가 바로 사라지게 데이터 버전을 올린다 (D-97 점검)
+    for (const c of new Set(rows.map((r) => r.company_id))) await bumpRev(tx, c);
+    return rows.length;
+  });
 }
 
 // ───────────── 현장 QR 단말기 (로그인하지 않은 태블릿) ─────────────

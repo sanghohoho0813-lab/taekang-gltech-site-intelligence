@@ -172,7 +172,7 @@ export async function destroySession(token: string | undefined | null) {
 /** 비밀번호는 맞지만 들어올 수 없는 계정 (D-90) — 승인 대기 · 승인 안 함 · 일시 정지 */
 export type BlockedStatus = "pending" | "rejected" | "suspended";
 export const BLOCKED_MESSAGE: Record<BlockedStatus, string> = {
-  pending: "가입 신청을 받았습니다. 본사에서 승인하면 로그인할 수 있습니다.",
+  pending: "승인 대기 중입니다. 본사에서 승인하면 로그인할 수 있습니다.",
   rejected: "가입이 승인되지 않았습니다. 잘못된 것이면 본사에 전화해 주세요.",
   suspended: "사용이 일시 정지된 계정입니다. 본사에 문의해 주세요.",
 };

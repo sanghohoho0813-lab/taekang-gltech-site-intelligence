@@ -129,7 +129,9 @@ describe("모든 기기 로그아웃 · 사용자 관리 이력", () => {
   });
 
   it("비밀번호 초기화·비활성화·사용자 추가도 누가 했는지 활동 이력에 남는다", async () => {
-    await svc.updateMember(manager, field.id, { password: "Temp12345a" });
+    // 쓰던 계정의 비밀번호 초기화는 가입 승인 담당만 (D-97 보안 점검) — 일반 본사관리자는 거부
+    await expect(svc.updateMember(manager, field.id, { password: "Temp12345a" })).rejects.toBeInstanceOf(ForbiddenError);
+    await svc.updateMember(ceo, field.id, { password: "Temp12345a" });
     const nm = await svc.createMember(ceo, { email: "new@ses.test", name: "신규 소장", title: "", role: "field", password: "Temp12345b", siteIds: [] });
     await svc.updateMember(ceo, nm.id, { active: false });
     const logs = (await svc.listActivity(ceo, { from: "2026-01-01", to: "2030-12-31", type: "member" })).logs.map((l) => l.summary);
@@ -151,8 +153,9 @@ describe("로그인 쪽지용 비밀번호 초기화 (리뷰 반영 D-54)", () =
     await expect(svc.updateMember(manager, created.id, { password: "Temp2026cc", onlyIfMustChange: true })).rejects.toThrow(/이미 첫 로그인을 마쳐/);
     // 본인 비밀번호는 그대로
     expect((await auth.login("slip@ses.test", "Mine2026zz")).ok).toBe(true);
-    // 운영 관리의 ‘비밀번호 초기화’(조건 없음)는 지금처럼 된다
-    await svc.updateMember(manager, created.id, { password: "Temp2026dd" });
+    // 운영 관리의 ‘비밀번호 초기화’(조건 없음)는 가입 승인 담당(대표 권한)만 (D-97 보안 점검)
+    await expect(svc.updateMember(manager, created.id, { password: "Temp2026dd" })).rejects.toBeInstanceOf(ForbiddenError);
+    await svc.updateMember(ceo, created.id, { password: "Temp2026dd" });
     expect((await auth.login("slip@ses.test", "Temp2026dd")).ok).toBe(true);
   });
 });

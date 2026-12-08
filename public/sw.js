@@ -91,7 +91,8 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("sync", (event) => {
   if (!self.tkOutbox || event.tag !== self.tkOutbox.TAG) return;
   event.waitUntil(
-    self.tkOutbox.flush(self.tkOutbox.idbDeps()).then(async (r) => {
+    // 열린 화면과 같은 잠금을 잡고 차례로 보낸다 (D-97 점검 — 둘이 동시에 같은 기록·사진을 보내지 않게)
+    self.tkOutbox.flushLocked(self.tkOutbox.idbDeps()).then(async (r) => {
       // 열려 있는 화면에 알려 보관함 표시를 새로 고친다
       const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const c of list) c.postMessage({ type: "tk-outbox-synced", sent: r.sent, failed: r.failed });

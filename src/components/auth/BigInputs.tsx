@@ -79,3 +79,16 @@ export function PasswordRules({ value, confirm }: { value: string; confirm: stri
     </ul>
   );
 }
+
+/**
+ * 본사에 전화 (D-97) — 회사가 운영 설정에 넣은 대표 번호가 있을 때만 (로그인 전 화면: 가입 신청·로그인)
+ * 휴대폰에서 누르면 바로 전화가 걸린다.
+ */
+export function HqCall({ phone, label = "본사에 전화", testId = "hq-call" }: { phone: string | null | undefined; label?: string; testId?: string }) {
+  if (!phone) return null;
+  return (
+    <a href={`tel:${phone.replace(/[^\d+]/g, "")}`} className="press inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-full border-2 border-line-strong bg-surface px-4 text-[1.08rem] font-extrabold text-ink" data-testid={testId}>
+      <span aria-hidden>☎</span> {label} {phone}
+    </a>
+  );
+}

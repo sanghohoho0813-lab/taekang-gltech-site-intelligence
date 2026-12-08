@@ -8,12 +8,15 @@
  *  - 같은 중복 방지 키로 보내므로 이미 저장된 기록은 ‘중복’ → 보낸 것으로 처리 (화면과 동시에 보내도 한 번만 저장)
  *  - 연결 안 됨·서버가 잠시 바쁨 → 멈추고 브라우저가 나중에 다시 시도 / 로그인 풀림 → 멈춤(앱을 열어 로그인하면 이어서)
  *  - 다시 보내도 안 되는 기록 → ‘보내지 못함’으로 남기고, 출퇴근이면 휴대폰에 남은 위치 좌표를 지운다
+ *  - 열린 화면과 동시에 보내지 않는다 (D-97 점검): 같은 이름의 잠금(Web Locks ‘tk-outbox-send’)을 차례로 잡는다.
+ *    기록을 고쳐 쓸 때는 아직 보관함에 있을 때만, 지금 저장된 내용 위에 바뀐 칸만 (다른 쪽이 이미 보낸 기록이 되살아나거나, 로그아웃 때 지운 위치가 돌아오지 않게)
  */
 (function (root) {
   "use strict";
   var DB_NAME = "tk-site-intel-outbox";
   var STORE = "items";
   var TAG = "tk-outbox";
+  var LOCK = "tk-outbox-send";
 
   function isAtt(i) {
     return i.name === "checkIn" || i.name === "checkOut";
@@ -59,6 +62,10 @@
    * 연결 안 됨·서버 바쁨이면 Error를 던진다 (서비스워커의 sync 이벤트가 실패로 끝나 브라우저가 나중에 다시 부른다).
    */
   async function flush(deps) {
+    // 아직 보관함에 있을 때만, 바뀐 칸만 고쳐 쓴다 (patch가 없는 저장소는 통째로 — 시험용)
+    var save = function (it, patch) {
+      return deps.patch ? deps.patch(it.id, patch) : deps.put(assign(it, patch));
+    };
     var meRes = await deps.fetch("/api/auth/me", { credentials: "same-origin", cache: "no-store" });
     if (meRes.status === 401 || meRes.status === 403) return { sent: 0, failed: 0, stopped: "login" };
     if (!meRes.ok) throw new Error("retry");
@@ -78,7 +85,7 @@
     for (var n = 0; n < items.length; n++) {
       var it = items[n];
       if (it.name === "checkOut" && failedIn[it.args.siteId]) {
-        await deps.put(assign(it, { args: withoutLocation(it.args), failed: "앞의 출근이 기록되지 않아 이 퇴근도 보내지 않았어요" }));
+        await save(it, { args: withoutLocation(it.args), failed: "앞의 출근이 기록되지 않아 이 퇴근도 보내지 않았어요" });
         failed += 1;
         continue;
       }
@@ -91,7 +98,7 @@
           body: JSON.stringify({ name: it.name, args: it.args }),
         });
       } catch (e) {
-        await deps.put(assign(it, { tries: (it.tries || 0) + 1 }));
+        await save(it, { tries: (it.tries || 0) + 1 });
         throw new Error("offline");
       }
       var body = await r.json().catch(function () {
@@ -104,16 +111,25 @@
       }
       if (r.status === 401 || (r.status === 403 && body && body.code === "MUST_CHANGE_PASSWORD")) return { sent: sent, failed: failed, stopped: "login" };
       if (r.status >= 500 || r.status === 429 || !body) {
-        await deps.put(assign(it, { tries: (it.tries || 0) + 1 }));
+        await save(it, { tries: (it.tries || 0) + 1 });
         throw new Error("retry");
       }
       var patch = { tries: (it.tries || 0) + 1, failed: body.error || "보내지 못했습니다" };
       if (isAtt(it)) patch.args = withoutLocation(it.args);
-      await deps.put(assign(it, patch));
+      await save(it, patch);
       if (it.name === "checkIn") failedIn[it.args.siteId] = true;
       failed += 1;
     }
     return { sent: sent, failed: failed };
+  }
+
+  /** 열린 화면(src/lib/browser/outbox.ts flushOutbox)과 같은 잠금을 잡고 보낸다 — 잠금이 없는 브라우저는 그냥 보낸다 */
+  function flushLocked(deps, locks) {
+    var l = locks || (typeof navigator !== "undefined" && navigator.locks) || null;
+    if (!l) return flush(deps);
+    return l.request(LOCK, function () {
+      return flush(deps);
+    });
   }
 
   // ── 서비스워커 안의 IndexedDB (화면 쪽과 같은 저장소) ──
@@ -166,13 +182,21 @@
           s.delete(id);
         });
       },
+      patch: function (id, patch) {
+        return tx("readwrite", function (s) {
+          var g = s.get(id);
+          g.onsuccess = function () {
+            if (g.result) s.put(assign(g.result, patch));
+          };
+        });
+      },
       fetch: function (url, init) {
         return fetch(url, init);
       },
     };
   }
 
-  var api = { TAG: TAG, sendOrder: sendOrder, withoutLocation: withoutLocation, flush: flush, idbDeps: idbDeps };
+  var api = { TAG: TAG, LOCK: LOCK, sendOrder: sendOrder, withoutLocation: withoutLocation, flush: flush, flushLocked: flushLocked, idbDeps: idbDeps };
   root.tkOutbox = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof self !== "undefined" ? self : globalThis);

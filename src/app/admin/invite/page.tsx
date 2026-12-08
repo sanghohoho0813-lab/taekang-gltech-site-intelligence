@@ -10,7 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft, Lock, Printer } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { IS_LIVE } from "@/lib/mode";
-import { helpPhoneOf } from "@/lib/domain/companyPhone";
+import { invitePhoneOf } from "@/lib/domain/companyPhone";
 import { Button, DemoBadge, EmptyState, PageSkeleton } from "@/components/ui/primitives";
 import { LogoMark } from "@/components/shell/Logo";
 import { QrBox } from "@/components/admin/IntakeLinks";
@@ -39,12 +39,12 @@ function Inner() {
   const kind = isInviteKind(k) ? k : "field";
   const who = inviteWho(kind);
   const url = signupUrl(kind);
-  const phone = helpPhoneOf(db.settings);
+  const phone = invitePhoneOf(db.settings, kind);
   const steps = [
     "휴대폰 카메라로 QR을 비추면 가입 신청 화면이 열립니다 (앱 설치 없음).",
     `이름·휴대폰 번호·이메일(로그인 아이디)·비밀번호를 적고, ‘어떤 일로 쓰시나요?’에서 ${whoQuoted(kind)} 확인한 뒤 ‘가입 신청하기’를 누릅니다.`,
     "본사가 확인하고 승인하면 그 이메일과 비밀번호로 로그인됩니다. 승인 전에는 ‘승인 대기’라고 나옵니다.",
-    "로그인한 뒤 ‘홈 화면에 추가’를 해 두면 앱처럼 바로 열립니다. 아이폰: 사파리 아래 공유 버튼 → 홈 화면에 추가 · 갤럭시: 크롬 오른쪽 위 ⋮ → 홈 화면에 추가",
+    "로그인한 뒤 ‘홈 화면에 추가’를 해 두면 앱처럼 바로 열립니다. 아이폰: 사파리 아래 공유 버튼 → 홈 화면에 추가 · 갤럭시 크롬: 오른쪽 위 ⋮ → 홈 화면에 추가 · 삼성 인터넷: 아래 ≡ → 현재 페이지 추가 → 홈 화면",
   ];
   return (
     <div className="print-plain bg-[#F6F5F3] print:bg-white" data-testid="invite-notice">

@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { MANUALS, manualsFor, quotedLabels } from "@/lib/help/manuals";
 
 /** 휴대폰 OS 화면의 이름 (우리 코드에 없음) */
-const OS_LABELS = new Set(["홈 화면에 추가", "앱을 사용하는 동안"]);
+const OS_LABELS = new Set(["홈 화면에 추가", "앱을 사용하는 동안", "현재 페이지 추가", "홈 화면"]);
 
 function sources(dir: string): string[] {
   return readdirSync(dir).flatMap((f) => {

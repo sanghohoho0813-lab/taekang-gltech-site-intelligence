@@ -76,7 +76,8 @@ export function LaunchBoard() {
   if (!db) return <PageSkeleton />;
   const rep = launchReport(db, members, IS_LIVE ? { push } : null);
   const chosen = rep.people.filter((p) => picked.includes(p.user.id));
-  const pendingChosen = chosen.filter((p) => p.firstLogin === "pending");
+  // 가입 신청으로 들어온 사람은 자기 비밀번호를 정했으므로 임시 비밀번호를 새로 만들지 않는다 (D-97)
+  const pendingChosen = chosen.filter((p) => p.firstLogin === "pending" && !p.selfSignup);
   const toSlips = (list: PersonLaunch[], pw: Record<string, string> = {}): Slip[] =>
     list.map((p) => ({ id: p.user.id, name: p.user.name, title: p.user.title, role: p.user.role, email: p.email, password: pw[p.user.id], sites: p.sites.map((s) => s.shortName) }));
 

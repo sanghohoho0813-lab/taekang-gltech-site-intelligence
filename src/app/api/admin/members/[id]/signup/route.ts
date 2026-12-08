@@ -6,7 +6,7 @@ import { crossSite, errorResponse, json, notLive, readJson, requireMember } from
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-/** 가입 신청 처리 — 승인(역할·현장) · 승인 안 함(이유) · 지우기. 가입 승인 담당(대표 권한 또는 지정된 본사 담당)만 (D-90) */
+/** 가입 신청 처리 — 승인(역할·현장) · 승인 안 함(이유) · 지우기. 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 (D-90) */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const blocked = notLive() ?? crossSite(req);
   if (blocked) return blocked;

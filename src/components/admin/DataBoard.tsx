@@ -483,10 +483,10 @@ function BackupCard() {
     <Card id="backup" className="scroll-mt-24" data-testid="backup-card">
       <CardHeader
         title="전체 자료 백업"
-        sub="회사 자료는 태강지엘텍 소유입니다 — 주 1회 내려받아 회사 PC·클라우드에 보관하세요 (대표만 · 데이터베이스 자동 백업 요금제를 쓰기 전에는 이 파일이 유일한 사본)"
+        sub="회사 자료는 태강지엘텍 소유입니다 — 주 1회 내려받아 회사 PC·클라우드에 보관하세요 (대표만 · 지금은 서버가 자동으로 백업하지 않아, 이 파일이 회사가 가진 유일한 사본입니다)"
         right={
           IS_LIVE && db.backup ? (
-            <span className={cx("rounded-full px-2.5 py-1 text-[0.78rem] font-bold", backupDue(db, todayIso()) ? "bg-warn-bg text-warn" : "bg-ok-bg text-ok")} data-testid="backup-last">
+            <span className={cx("rounded-full px-2.5 py-1 text-[0.78rem] font-bold", backupDue(db, todayIso()) ? "bg-warn-bg text-warn" : db.backup.lastAt ? "bg-ok-bg text-ok" : "bg-surface-3 text-ink-2")} data-testid="backup-last">
               {db.backup.lastAt ? `마지막으로 받은 날 ${fmtDate(todayIso(new Date(db.backup.lastAt)))}` : "아직 받은 적 없음"}
             </span>
           ) : undefined
@@ -495,7 +495,7 @@ function BackupCard() {
       <div className="flex flex-wrap items-center gap-3 px-5 pb-5">
         {IS_LIVE ? (
           <a href="/api/export" download className="press inline-flex h-10 items-center gap-2 rounded-xl bg-solid px-4 text-[0.9rem] font-bold text-white" data-testid="backup-download">
-            <Download size={16} aria-hidden /> 전체 자료 내려받기 (.json.gz)
+            <Download size={16} aria-hidden /> 전체 자료 내려받기
           </a>
         ) : (
           <Button icon={<Download size={16} />} onClick={demoDownload} data-testid="backup-download">

@@ -64,23 +64,33 @@ describe("D-96 백업 기록 — 서버", () => {
   });
 
   it("백업을 받으면 시각이 남고 rev가 올라 화면이 새로 받으며, 활동 이력에 남는다 · 처리 대기에서 사라진다", async () => {
+    // 파일 만들기만으로는 남지 않는다 — 내려받기가 끝까지 간 뒤(/api/export의 after)에만 기록 (D-97 점검)
     const before = await svc.currentRev(ceo.companyId);
-    const { body } = await svc.exportCompany(ceo);
+    await svc.exportCompany(ceo);
+    expect(await svc.currentRev(ceo.companyId)).toBe(before);
+    expect((await svc.getView(ceo)).db.backup).toEqual({ lastAt: null });
+    await svc.recordBackup(ceo);
     expect(await svc.currentRev(ceo.companyId)).toBe(before + 1);
+    const { body } = await svc.exportCompany(ceo);
     const view = (await svc.getView(ceo)).db;
     expect(view.backup?.lastAt).toBeTruthy();
     expect(Date.now() - Date.parse(view.backup!.lastAt!)).toBeLessThan(60_000);
     const today = new Date().toISOString().slice(0, 10);
     expect(pendingItems(view, today, true, "ceo").find((i) => i.key === "backup")).toBeUndefined();
     expect(view.activityLogs.some((l) => l.type === "backup" && l.summary === "전체 자료 백업을 내려받았습니다" && l.by === ceo.id)).toBe(true);
-    // 서버 전용 칸은 백업 파일·화면 데이터에 나가지 않는다
+    // 서버 전용 칸(마지막 백업 기록)은 백업 파일·화면 데이터에 나가지 않는다 — 칸 이름이 아니라 그 안의 값으로 확인
+    const { getDb: g } = await import("@/server/sql");
+    const [meta] = await (await g()).query<{ data: unknown }>(`select data from records where company_id = $1 and collection = 'serverMeta' and id = 'lastBackup'`, [ceo.companyId]);
+    expect(meta).toBeTruthy();
+    expect(body).not.toContain("lastBackup");
     expect(body).not.toContain("serverMeta");
-    expect(JSON.stringify(view)).not.toContain("serverMeta");
+    expect(JSON.stringify(view)).not.toContain("lastBackup");
   });
 
   it("본사관리자는 백업을 받을 수 없다 (기록도 안 바뀜)", async () => {
     const at = (await svc.getView(ceo)).db.backup?.lastAt;
     await expect(svc.exportCompany(manager)).rejects.toThrow();
+    await expect(svc.recordBackup(manager)).rejects.toThrow();
     expect((await svc.getView(ceo)).db.backup?.lastAt).toBe(at);
   });
 });

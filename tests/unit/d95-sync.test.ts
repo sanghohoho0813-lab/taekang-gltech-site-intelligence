@@ -6,10 +6,12 @@
 import { createRequire } from "node:module";
 import { describe, expect, it } from "vitest";
 import { CommandError } from "@/lib/data/commands";
-import { SYNC_TAG, flushWith, sendOrder, withoutLocation, type OutboxItem, type OutboxStore } from "@/lib/browser/outbox";
+import { SEND_LOCK, SYNC_TAG, flushWith, makeFlusher, sendOrder, withoutLocation, type LockManagerLike, type OutboxItem, type OutboxStore } from "@/lib/browser/outbox";
 
 interface SwApi {
   TAG: string;
+  LOCK: string;
+  flushLocked(deps: Parameters<SwApi["flush"]>[0], locks?: LockManagerLike): ReturnType<SwApi["flush"]>;
   sendOrder(items: OutboxItem[]): OutboxItem[];
   withoutLocation(a: Record<string, unknown>): Record<string, unknown>;
   flush(deps: { all(): Promise<OutboxItem[]>; put(i: OutboxItem): Promise<void>; remove(id: string): Promise<void>; fetch(url: string, init?: RequestInit): Promise<Response> }): Promise<{ sent: number; failed: number; stopped?: string }>;
@@ -149,5 +151,112 @@ describe("D-95 백그라운드 보내기 — 화면과 같은 규칙", () => {
     expect(r.sentB).toEqual([]);
     expect(r.resB).toMatchObject({ sent: 0, stopped: "login" });
     expect(r.b.map((x) => x.id)).toEqual(["r1"]);
+  });
+});
+
+/** 브라우저 Web Locks처럼 같은 이름은 차례로 (시험용) */
+function mutex(): LockManagerLike & { held: () => boolean } {
+  let tail: Promise<unknown> = Promise.resolve();
+  let n = 0;
+  return {
+    held: () => n > 0,
+    request<T>(name: string, fn: () => Promise<T>) {
+      void name;
+      const run = tail.then(async () => {
+        n += 1;
+        try {
+          return await fn();
+        } finally {
+          n -= 1;
+        }
+      });
+      tail = run.catch(() => {});
+      return run;
+    },
+  };
+}
+/** 진짜 IndexedDB처럼 ‘있을 때만 바뀐 칸만’ 고쳐 쓰는 저장소 */
+function patchStore(items: OutboxItem[]) {
+  const map = new Map(items.map((i) => [i.id, structuredClone(i)]));
+  const store: Required<OutboxStore> = {
+    all: async () => [...map.values()].map((x) => structuredClone(x)),
+    put: async (i) => void map.set(i.id, structuredClone(i)),
+    remove: async (id) => void map.delete(id),
+    patch: async (id, p) => {
+      const cur = map.get(id);
+      if (cur) map.set(id, structuredClone({ ...cur, ...p }));
+    },
+  };
+  return { store, map };
+}
+const tick = () => new Promise((r) => setTimeout(r, 5));
+
+describe("D-97 점검 — 앱과 서비스워커가 동시에 보내지 않는다", () => {
+  it("이름이 같은 잠금을 쓴다", () => {
+    expect(sw.LOCK).toBe(SEND_LOCK);
+  });
+
+  it("앱이 열린 채 신호가 돌아와 둘이 함께 시작해도, 기록마다 서버에 한 번만 간다 (사진을 두 번 올리지 않음)", async () => {
+    const items = [item("r1", "submitFieldReport", 1), item("i1", "checkIn", 2), item("m1", "recordMaterial", 3)];
+    const { store, map } = patchStore(items);
+    const locks = mutex();
+    const posts: string[] = [];
+    // 앱 쪽 — 한 건 보내는 데 시간이 걸린다(약한 신호)
+    const flushApp = makeFlusher(store, () => {}, () => locks);
+    const app = flushApp(ME, async (_n, args) => {
+      await tick();
+      posts.push(String(args.idempotencyKey));
+    });
+    // 서비스워커 쪽 — 같은 순간 시작
+    const swRun = sw.flushLocked(
+      {
+        ...store,
+        fetch: async (url, init) => {
+          if (url === "/api/auth/me") return new Response(JSON.stringify({ me: { id: ME } }), { status: 200 });
+          await tick();
+          posts.push(String((JSON.parse(String(init!.body)) as { args: { idempotencyKey: string } }).args.idempotencyKey));
+          return new Response(JSON.stringify({ ok: true }), { status: 200 });
+        },
+      },
+      locks,
+    );
+    const [a, b] = await Promise.all([app, swRun]);
+    expect(posts.sort()).toEqual(["k-i1", "k-m1", "k-r1"]);
+    expect(a.sent + b.sent).toBe(3);
+    expect(map.size).toBe(0);
+  });
+
+  it("다른 쪽이 이미 보내 지운 기록은, 이쪽이 연결이 끊겨 실패해도 되살아나지 않는다", async () => {
+    const { store, map } = patchStore([item("r1", "submitFieldReport", 1)]);
+    const r = await flushWith(store, ME, async () => {
+      map.delete("r1"); // 그 사이 서비스워커가 보냄
+      throw new CommandError("서버에 연결할 수 없습니다.", "NETWORK");
+    });
+    expect(r.offline).toBe(true);
+    expect(map.has("r1")).toBe(false);
+  });
+
+  it("보내는 도중 로그아웃으로 지운 위치 좌표가 오래된 사본으로 돌아오지 않는다 (앱·서비스워커 모두)", async () => {
+    const a = patchStore([item("i1", "checkIn", 1)]);
+    await flushWith(a.store, ME, async () => {
+      await a.store.patch("i1", { args: withoutLocation(a.map.get("i1")!.args) }); // 로그아웃
+      throw new CommandError("서버에 연결할 수 없습니다.", "NETWORK");
+    });
+    expect(a.map.get("i1")!.args.sample).toBeNull();
+    expect(a.map.get("i1")!.tries).toBe(1);
+
+    const b = patchStore([item("i1", "checkIn", 1)]);
+    await sw
+      .flush({
+        ...b.store,
+        fetch: async (url) => {
+          if (url === "/api/auth/me") return new Response(JSON.stringify({ me: { id: ME } }), { status: 200 });
+          await b.store.patch("i1", { args: withoutLocation(b.map.get("i1")!.args) });
+          throw new TypeError("Failed to fetch");
+        },
+      })
+      .catch(() => null);
+    expect(b.map.get("i1")!.args.sample).toBeNull();
+    expect(b.map.get("i1")!.tries).toBe(1);
   });
 });

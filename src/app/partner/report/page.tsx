@@ -97,8 +97,9 @@ function Inner() {
         <header className="no-print top-[var(--demo-bar-h)] z-30 border-b border-line bg-surface/95 backdrop-blur lg:sticky">
           <div className="mx-auto flex min-h-16 max-w-[960px] flex-wrap items-center gap-2 px-4 py-2">
             {/* 본사는 현장 상세(보낸 링크 목록)로, 발주처는 포털로 돌아간다 — 링크를 보낸 뒤 남의 포털로 가던 문제 (점검 9차) */}
-            <Link href={preview ? `/sites/${site.id}?tab=requests` : "/partner"} className="press inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-[0.9rem] font-bold text-ink-2 hover:bg-surface-3" data-testid="report-back">
-              <ArrowLeft size={17} aria-hidden /> {preview ? site.shortName : "포털"}
+            {/* 예시 화면(현장 0곳)에는 그 현장 상세가 없어 포털로 (D-97 점검) */}
+            <Link href={preview && !sample ? `/sites/${site.id}?tab=requests` : "/partner"} className="press inline-flex min-h-11 items-center gap-1.5 rounded-xl px-2.5 text-[0.9rem] font-bold text-ink-2 hover:bg-surface-3" data-testid="report-back">
+              <ArrowLeft size={17} aria-hidden /> {preview && !sample ? site.shortName : "포털"}
             </Link>
             {sites.length > 1 && (
               <span className="block min-w-0 max-w-[14rem]">

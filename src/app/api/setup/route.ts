@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { needsSetup, setupCompany, type SetupInput } from "@/server/service";
+import { companyPublicPhone, needsSetup, setupCompany, type SetupInput } from "@/server/service";
 import { RULES, clientIp, limited } from "@/server/rateLimit";
 import { crossSite, errorResponse, json, meBody, notLive, readJson, setSessionCookie, setupCode } from "@/server/http";
 
@@ -11,7 +11,9 @@ export async function GET() {
   const blocked = notLive();
   if (blocked) return blocked;
   try {
-    return json({ needsSetup: await needsSetup(), codeRequired: !!setupCode() });
+    const needs = await needsSetup();
+    // 가입 신청·로그인 화면의 ‘본사에 전화’ (D-97) — 회사가 공개용으로 넣은 대표 번호만
+    return json({ needsSetup: needs, codeRequired: !!setupCode(), ...(needs ? {} : { phone: await companyPublicPhone() }) });
   } catch (e) {
     return errorResponse(e);
   }

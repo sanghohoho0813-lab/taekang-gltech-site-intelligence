@@ -1651,7 +1651,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await ceo.goto("/admin?tab=settings");
     const card = ceo.getByTestId("company-push");
     await expect(card).toHaveAttribute("data-state", "on");
-    await expect(card.getByTestId("company-push-source")).toContainText("환경변수");
+    await expect(card.getByTestId("company-push-source")).toContainText("서버 설정으로 켜져 있습니다");
     await expect(card.getByTestId("push-card")).toBeVisible();
     const st = await (await ceo.request.get("/api/push")).json();
     expect(st).toMatchObject({ enabled: true, source: "env", canEnable: true });
@@ -1703,6 +1703,60 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await ceo.goto("/launch");
     await expect(ceo.getByTestId("launch-company")).toContainText("회사 휴대폰 알림");
     await expect(ceo.getByTestId("launch-company")).toContainText("켜짐");
+  });
+
+  test("D-97 점검: 같은 이메일 가입 신청은 새 신청과 같은 답 · 일반 본사관리자는 쓰던 계정 비밀번호 초기화·이메일·역할 변경 403 · 다른 사이트에서 연 백업 403 · 로그인 기록 · 로그인 전 화면 ‘본사에 전화’", async ({ browser }) => {
+    const ceo = await login(browser, CEO.email, CEO.password);
+    // 1) 로그인 전 화면: 회사 대표 번호(운영 설정의 공개 번호)로 ‘본사에 전화’
+    const setup = await (await ceo.request.get("/api/setup")).json();
+    expect(setup.needsSetup).toBe(false);
+    expect(setup.phone).toMatch(/^0\d/);
+    const anon = await browser.newContext({ viewport: { width: 390, height: 844 } });
+    const phone = await anon.newPage();
+    await phone.goto("/signup");
+    await expect(phone.getByTestId("signup-call")).toHaveAttribute("href", /^tel:0\d+$/);
+    // 보내기 전에 휴대폰·비밀번호 규칙을 알려 준다
+    await phone.locator("#su-name").fill("시험");
+    await phone.locator("#su-phone").fill("12");
+    await phone.locator("#su-email").fill("x97@taekang.test");
+    await phone.locator("#su-pw").fill("abcdefgh");
+    await phone.locator("#su-pw2").fill("abcdefgh");
+    await phone.getByTestId("signup-submit").click();
+    await expect(phone.getByText("휴대폰 번호를 확인해 주세요")).toBeVisible();
+    await expect(phone.getByText("영문과 숫자를 함께")).toBeVisible();
+    // 2) 이미 있는 계정의 이메일로 신청 — 새 신청과 같은 답(가입 여부를 알 수 없음) · 아무것도 바뀌지 않음
+    const form = (email: string) => ({ name: "누군가", email, password: "Probe2026a", phone: "010-4444-5555", title: "", kind: "field", note: "", agree: true });
+    const a = await anon.request.post("/api/auth/signup", { data: form(FIELD.email) });
+    const b = await anon.request.post("/api/auth/signup", { data: form("brand-new-97@taekang.test") });
+    expect(a.status()).toBe(b.status());
+    expect(await a.json()).toEqual(await b.json());
+    expect((await anon.request.post("/api/auth/login", { data: { email: FIELD.email, password: "Probe2026a" } })).status()).toBe(401);
+    // 3) 일반 본사관리자(가입 승인 담당 아님)는 쓰던 계정의 비밀번호·이메일·역할을 못 바꾼다
+    const mk = await ceo.request.post("/api/admin/members", { data: { name: "공무97", email: "mgr97@taekang.test", role: "manager", password: "Mgr97temp1", siteIds: [] } });
+    expect(mk.status()).toBe(200);
+    const mgrPage = await login(browser, "mgr97@taekang.test", "Mgr97temp1");
+    if (new URL(mgrPage.url()).pathname === "/account") {
+      expect((await mgrPage.request.post("/api/auth/password", { data: { current: "Mgr97temp1", next: "Mgr97mine2" } })).status()).toBeLessThan(300);
+    }
+    const members = (await (await ceo.request.get("/api/admin/members")).json()).members as { id: string; email: string; active: boolean }[];
+    const park = members.find((m) => m.email === FIELD.email)!;
+    if (!park.active) await ceo.request.patch(`/api/admin/members/${encodeURIComponent(park.id)}`, { data: { active: true } });
+    for (const body of [{ password: "Take2026over" }, { email: "other97@taekang.test" }, { role: "manager" }])
+      expect((await mgrPage.request.patch(`/api/admin/members/${encodeURIComponent(park.id)}`, { data: body })).status(), JSON.stringify(body)).toBe(403);
+    // 같은 값(직함)만 고치는 것은 된다 — 위 403이 ‘비밀번호를 먼저 바꿔 주세요’ 때문이 아님을 함께 확인
+    const parkTitle = ((await (await ceo.request.get("/api/admin/members")).json()).members as { id: string; title: string }[]).find((m) => m.id === park.id)!.title;
+    expect((await mgrPage.request.patch(`/api/admin/members/${encodeURIComponent(park.id)}`, { data: { title: parkTitle, role: "field", email: FIELD.email } })).status()).toBe(200);
+    // 가입 신청은 일반 본사관리자 목록에 나오지 않는다
+    const seen = (await (await mgrPage.request.get("/api/admin/members")).json()).members as { email: string }[];
+    expect(seen.some((m) => m.email === "brand-new-97@taekang.test")).toBe(false);
+    expect(((await (await ceo.request.get("/api/admin/members")).json()).members as { email: string }[]).some((m) => m.email === "brand-new-97@taekang.test")).toBe(true);
+    // 4) 다른 사이트에서 연 백업 내려받기는 거절 (백업 알림이 몰래 꺼지지 않게)
+    expect((await ceo.request.get("/api/export", { headers: { "sec-fetch-site": "cross-site" } })).status()).toBe(403);
+    // 5) 로그인 기록 — 활동 이력 ‘로그인 — 기기’ (기기 종류·브라우저 이름만)
+    await expect
+      .poll(async () => ((await (await ceo.request.get("/api/state")).json()).db.activityLogs as { type: string; summary: string }[]).filter((l) => l.type === "login").map((l) => l.summary).join("|"), { timeout: 15_000 })
+      .toMatch(/로그인 — (PC|아이폰|안드로이드)/);
+    await anon.close();
   });
 
   test("PC 화면 상단 띠가 본문을 덮지 않음 (D-92 긴급): 운영판에는 시연 조작 바가 없으므로 띠·메뉴가 맨 위에 붙고, 본문은 띠 아래에서 시작 · 첫 버튼을 누를 수 있음", async ({ browser }) => {

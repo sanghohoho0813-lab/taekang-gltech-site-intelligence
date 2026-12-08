@@ -8,17 +8,18 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CheckCircle2, Loader2, UserPlus } from "lucide-react";
 import { AuthFrame } from "@/components/auth/AuthFrame";
-import { BigLabel, HangulWarning, PasswordInput, bigInputCls } from "@/components/auth/BigInputs";
+import { BigLabel, HangulWarning, HqCall, PasswordInput, bigInputCls } from "@/components/auth/BigInputs";
 import { Notice, cx } from "@/components/ui/primitives";
 import { api } from "@/lib/live/api";
 import { IS_LIVE } from "@/lib/mode";
+import { normalizePhone } from "@/lib/domain/intake";
 
 type Kind = "field" | "manager" | "partner" | "other";
 const KINDS: { value: Kind; label: string; help: string }[] = [
   { value: "field", label: "현장 직원", help: "출퇴근·현장 보고" },
   { value: "manager", label: "본사 직원", help: "공무·관리" },
   { value: "partner", label: "발주처·협력사", help: "공정·요청 확인" },
-  { value: "other", label: "그 밖", help: "본사가 정해 줌" },
+  { value: "other", label: "기타", help: "본사가 정해 줌" },
 ];
 
 export default function SignupPage() {
@@ -29,9 +30,15 @@ export default function SignupPage() {
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
+  // 회사 대표 번호 (운영 설정에 넣었을 때만) — ‘본사에 전화’ 버튼 (D-97)
+  const [phone, setPhone] = useState<string | null>(null);
 
   useEffect(() => {
-    if (IS_LIVE) void api<{ needsSetup: boolean }>("/api/setup").then((r) => setNeedsSetup(!!r.data?.needsSetup));
+    if (IS_LIVE)
+      void api<{ needsSetup: boolean; phone?: string | null }>("/api/setup").then((r) => {
+        setNeedsSetup(!!r.data?.needsSetup);
+        setPhone(r.data?.phone ?? null);
+      });
     // 본사가 보낸 안내 주소(?k=field|manager|partner)면 ‘어떤 일로’를 미리 골라 둔다 — 바꿀 수 있고, 역할은 승인할 때 본사가 정한다 (D-91)
     const k = new URLSearchParams(window.location.search).get("k");
     if (k === "field" || k === "manager" || k === "partner") setF((v) => (v.kind ? v : { ...v, kind: k }));
@@ -44,9 +51,14 @@ export default function SignupPage() {
     if (busy) return;
     const local: Record<string, string> = {};
     if (!f.name.trim()) local.name = "이름을 넣어 주세요.";
+    // 서버와 같은 규칙을 보내기 전에 먼저 알려 준다 — 보낸 뒤 첫 오류 하나만 보이던 것 (D-97 점검)
     if (!f.email.trim()) local.email = "로그인 아이디로 쓸 이메일을 넣어 주세요.";
+    else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) local.email = "이메일 형식을 확인해 주세요. (예: hong@naver.com)";
+    if (f.password.length < 8) local.password = "비밀번호는 8자 이상이어야 합니다.";
+    else if (!/[A-Za-z]/.test(f.password) || !/\d/.test(f.password)) local.password = "비밀번호에 영문과 숫자를 함께 넣어 주세요.";
     if (f.password !== f.confirm) local.confirm = "비밀번호가 서로 다릅니다.";
     if (!f.phone.trim()) local.phone = "휴대폰 번호를 넣어 주세요.";
+    else if (!normalizePhone(f.phone)) local.phone = "휴대폰 번호를 확인해 주세요. (예: 010-1234-5678)";
     if (!f.kind) local.kind = "어떤 일로 쓰시는지 골라 주세요.";
     if (!f.agree) local.agree = "개인정보 수집·이용에 동의해야 신청할 수 있습니다.";
     if (Object.keys(local).length) {
@@ -87,11 +99,12 @@ export default function SignupPage() {
           </p>
           <ul className="list-disc space-y-1.5 pl-5 text-ink-2">
             <li>
-              승인되면 <b className="text-ink">{f.email.trim().toLowerCase()}</b> 와 방금 정한 비밀번호로 로그인합니다.
+              승인되면 아이디 <b className="break-all text-ink">{f.email.trim().toLowerCase()}</b>, 방금 정한 비밀번호로 로그인합니다.
             </li>
             <li>승인 전에 로그인하면 ‘승인 대기’라고 나옵니다.</li>
             <li>급하면 본사에 전화해 승인을 요청하세요.</li>
           </ul>
+          <HqCall phone={phone} testId="signup-done-call" />
           <Link href="/login" className="press inline-flex h-[3.6rem] w-full items-center justify-center rounded-full border-2 border-line-strong bg-surface text-[1.15rem] font-extrabold" data-testid="signup-to-login">
             로그인 화면으로
           </Link>
@@ -124,6 +137,7 @@ export default function SignupPage() {
           <input id="su-email" type="email" autoComplete="username" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false} className={bigInputCls} value={f.email} onChange={set("email")} aria-invalid={!!errors.email} />
           <HangulWarning value={f.email} />
           {errors.email && <FieldError text={errors.email} />}
+          <p className="mt-1 text-[0.95rem] text-ink-3">이메일이 없거나 모르면 본사에 전화하세요 — 본사가 계정을 만들어 드립니다.</p>
         </div>
         <div className="grid gap-5 sm:grid-cols-2">
           <div>
@@ -166,7 +180,7 @@ export default function SignupPage() {
           <span>
             <b className="text-ink">개인정보 수집·이용에 동의합니다 (필수)</b>
             <span className="mt-0.5 block text-[0.95rem] text-ink-2">
-              가입 확인을 위해 이름·이메일·휴대폰 번호·소속을 받습니다. 본사의 가입 승인 담당만 봅니다. 승인되지 않으면 30일, 처리되지 않은 신청은 60일 뒤 지웁니다.
+              가입 확인과 업무 연락을 위해 이름·이메일·휴대폰 번호·소속을 받습니다. 신청 내용은 본사의 가입 승인 담당만 봅니다. 승인되지 않으면 30일, 처리되지 않은 신청은 60일 뒤 지웁니다.
             </span>
           </span>
         </label>
@@ -175,6 +189,7 @@ export default function SignupPage() {
             {error}
           </p>
         )}
+        {error && !Object.keys(errors).length && <HqCall phone={phone} testId="signup-error-call" />}
         <button type="submit" disabled={busy || needsSetup} aria-busy={busy || undefined} className="press inline-flex h-[4rem] w-full items-center justify-center gap-2 rounded-full bg-cta text-[1.3rem] font-extrabold text-cta-text shadow-card disabled:opacity-60" data-testid="signup-submit">
           {busy ? <Loader2 size={22} className="animate-spin" aria-hidden /> : <UserPlus size={22} aria-hidden />}
           가입 신청하기
@@ -185,6 +200,7 @@ export default function SignupPage() {
             로그인
           </Link>
         </p>
+        <HqCall phone={phone} label="모르는 것이 있으면 본사에 전화" testId="signup-call" />
       </form>
     </AuthFrame>
   );

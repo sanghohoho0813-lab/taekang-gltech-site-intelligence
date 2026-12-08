@@ -20,7 +20,7 @@ export function PendingBoard({ db }: { db: DemoDB }) {
   const total = items.reduce((a, b) => a + b.n, 0);
   return (
     <Card data-testid="pending-board">
-      <CardHeader title={total ? `처리 대기 ${total}건` : "처리 대기 없음"} sub="현장이 보낸 것 중 본사가 확인해야 할 일" />
+      <CardHeader title={total ? `처리 대기 ${total}건` : "처리 대기 없음"} sub="본사가 확인·처리할 일" />
       <ul className="flex flex-wrap gap-px border-t border-line bg-line">
         {items.map((it) => (
           <li key={it.key} className="min-w-[15rem] flex-1 bg-surface">

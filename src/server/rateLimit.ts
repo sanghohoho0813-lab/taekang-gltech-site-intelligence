@@ -23,7 +23,8 @@ export const RULES = {
   commands: { name: "commands", limit: 120, windowMs: 60_000 },
   members: { name: "members", limit: 60, windowMs: 60_000 },
   /** 회원가입 신청(D-90) — 한 접속 주소에서 1시간에 5번 (현장 사무실 와이파이에서 몇 명이 같이 신청해도 되게) */
-  signup: { name: "signup", limit: 5, windowMs: 60 * 60_000 },
+  // 접속 주소당 1시간 20건 (받은 신청만 셈 · 현장 사무실 와이파이 하나에서 여러 명 · D-97) — 승인 대기 30건 한도가 따로 있다
+  signup: { name: "signup", limit: 20, windowMs: 60 * 60_000 },
   kioskPair: { name: "kioskPair", limit: 20, windowMs: 10 * 60_000 },
   kioskStatus: { name: "kioskStatus", limit: 120, windowMs: 60_000 },
   export: { name: "export", limit: 6, windowMs: 10 * 60_000 },

@@ -1,8 +1,9 @@
-import type { NextRequest } from "next/server";
+import { after, type NextRequest } from "next/server";
 import { SESSION_COOKIE, destroySession, login, memberFromToken } from "@/server/auth";
 import { removeSubscription } from "@/server/push";
 import { RULES, clientIp, hit, limited } from "@/server/rateLimit";
 import { crossSite, errorResponse, json, meBody, notLive, readJson, setSessionCookie } from "@/server/http";
+import { recordLogin } from "@/server/service";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -34,6 +35,10 @@ export async function POST(req: NextRequest) {
         if (ep) await removeSubscription(prev, ep).catch(() => {});
       }
     }
+    // 로그인 기록·본사 계정 로그인 알림 (D-97) — 응답을 보낸 뒤에 (로그인이 느려지지 않게 · 실패해도 로그인은 그대로)
+    const member = r.member;
+    const ua = (req.headers.get("user-agent") ?? "").slice(0, 400);
+    after(() => recordLogin(member, ua).catch((e) => console.error("[login record]", e)));
     const res = json({ me: meBody(r.member), ...(replaced ? { replaced } : {}) });
     setSessionCookie(res, req, r.token, r.expires);
     return res;

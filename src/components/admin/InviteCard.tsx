@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { Check, Copy, MessageSquareText, Printer, QrCode } from "lucide-react";
-import { helpPhoneOf } from "@/lib/domain/companyPhone";
+import { invitePhoneOf } from "@/lib/domain/companyPhone";
 import type { DemoDB } from "@/lib/domain/types";
 import { INVITE_KINDS, inviteMessage, inviteUrl, type InviteKind } from "@/lib/domain/invite";
 import { IS_LIVE } from "@/lib/mode";
@@ -26,7 +26,7 @@ export function InviteCard({ db, approver }: { db: DemoDB; approver: boolean }) 
   const [status, setStatus] = useState<{ ok: boolean; text: string } | null>(null);
   const hostRef = useRef<HTMLDivElement>(null);
   const url = signupUrl(kind);
-  const phone = helpPhoneOf(db.settings);
+  const phone = invitePhoneOf(db.settings, kind);
   const message = inviteMessage(db.company.name, kind, url, phone);
   const copy = async (text: string, what: string) => {
     const ok = await copyText(text, hostRef.current);
@@ -35,11 +35,11 @@ export function InviteCard({ db, approver }: { db: DemoDB; approver: boolean }) 
   return (
     <Card data-testid="invite-card">
       <CardHeader
-        title="직원에게 가입 안내 보내기"
+        title="가입 안내 보내기 (직원·발주처)"
         sub={
           approver
-            ? "주소를 카카오톡·문자로 보내거나 QR·안내문을 보여 주면 직원이 직접 신청합니다. 신청은 아래 ‘가입 신청’에 들어오고, 승인해야만 로그인됩니다."
-            : "주소를 보내 주면 직원이 직접 신청합니다. 승인은 가입 승인 담당(대표 권한 또는 지정된 본사 담당)이 합니다."
+            ? "주소를 카카오톡·문자로 보내거나 QR·안내문을 보여 주면 직원이 직접 신청합니다. 신청은 ‘가입 신청’에 들어오고, 승인해야만 로그인됩니다."
+            : "주소를 보내 주면 직원이 직접 신청합니다. 승인은 가입 승인 담당(대표 권한 또는 지정된 본사관리자)이 합니다."
         }
       />
       <div className="space-y-3 px-5 pb-5 text-[0.88rem]" ref={hostRef}>
@@ -97,7 +97,7 @@ export function InviteCard({ db, approver }: { db: DemoDB; approver: boolean }) 
             {message}
           </pre>
         </details>
-        {!phone && <p className="text-[0.8rem] text-ink-3">회사 문의 전화번호를 넣으면 글과 안내문에 함께 들어갑니다 (운영 설정).</p>}
+        {!phone && <p className="text-[0.8rem] text-ink-3">‘현장 문의 전화번호’를 넣으면 글과 안내문에 함께 들어갑니다 (운영 설정).</p>}
       </div>
       {qrOpen && (
         <Modal open onClose={() => setQrOpen(false)} title={`가입 신청 QR · ${INVITE_KINDS.find((k) => k.value === kind)!.label}`} description="직원이 휴대폰 카메라로 찍으면 가입 신청 화면이 열립니다" size="md" testId="invite-qr-dialog">

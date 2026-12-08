@@ -6,7 +6,7 @@ import { useSearchParams } from "next/navigation";
 import { Loader2, LogIn } from "lucide-react";
 import { AuthFrame } from "@/components/auth/AuthFrame";
 import { Notice, cx } from "@/components/ui/primitives";
-import { BigLabel, HangulWarning, PasswordInput, bigInputCls } from "@/components/auth/BigInputs";
+import { BigLabel, HangulWarning, HqCall, PasswordInput, bigInputCls } from "@/components/auth/BigInputs";
 import { api } from "@/lib/live/api";
 import { canAccess, homeFor } from "@/lib/nav";
 import { safeNext } from "@/lib/live/safeNext";
@@ -26,11 +26,16 @@ function LoginForm() {
   const [busy, setBusy] = useState(false);
   const [blocked, setBlocked] = useState(false);
   const [needsSetup, setNeedsSetup] = useState(false);
+  // 회사 대표 번호 (운영 설정에 넣었을 때만) — 승인 대기·여러 번 틀림일 때 ‘본사에 전화’ (D-97)
+  const [phone, setPhone] = useState<string | null>(null);
   // 이 휴대폰에 이미 로그인된 사람 — 로그인 쪽지 QR로 다른 사람이 들어오면 앞 사람을 정리하고 바꾼다 (D-68)
   const [current, setCurrent] = useState<{ id: string; email: string; name: string; role: RoleId; mustChangePassword: boolean } | null>(null);
 
   useEffect(() => {
-    void api<{ needsSetup: boolean }>("/api/setup").then((r) => setNeedsSetup(!!r.data?.needsSetup));
+    void api<{ needsSetup: boolean; phone?: string | null }>("/api/setup").then((r) => {
+      setNeedsSetup(!!r.data?.needsSetup);
+      setPhone(r.data?.phone ?? null);
+    });
     void api<{ me: { id: string; email: string; name: string; role: RoleId; mustChangePassword: boolean } }>("/api/auth/me").then((r) => setCurrent(r.ok && r.data?.me ? r.data.me : null));
     // 이 휴대폰에서 마지막으로 쓴 아이디를 미리 채워 둔다 (비밀번호는 저장하지 않음)
     // 로그인 쪽지 QR로 들어오면 그 사람 아이디를 채운다 (D-67) — 없으면 이 휴대폰에서 마지막으로 쓴 아이디
@@ -89,7 +94,7 @@ function LoginForm() {
   };
 
   return (
-    <AuthFrame title="로그인" desc="회사에서 받은 아이디와 비밀번호를 넣으세요.">
+    <AuthFrame title="로그인" desc="아이디(이메일)와 비밀번호를 넣으세요.">
       {needsSetup && (
         <Notice tone="info" title="아직 회사 설정 전입니다">
           처음 사용이라면{" "}
@@ -140,6 +145,7 @@ function LoginForm() {
             )}
           </p>
         )}
+        {error && (blocked || fails >= 3) && <HqCall phone={phone} testId="login-call" />}
         <button type="submit" disabled={busy} aria-busy={busy || undefined} className="press inline-flex h-[4rem] w-full items-center justify-center gap-2 rounded-full bg-cta text-[1.3rem] font-extrabold text-cta-text shadow-card disabled:opacity-60" data-testid="login-submit">
           {busy ? <Loader2 size={22} className="animate-spin" aria-hidden /> : <LogIn size={22} aria-hidden />}
           로그인

@@ -197,11 +197,11 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
         {preview && mode === "virtual" && (
           <Notice tone="info" title="발주처 계정을 만들기 전 미리보기 — 현장을 공개받은 발주처에게 이렇게 보입니다">
             <span data-testid="partner-virtual-note">
-              내부 원가·예상이익·미수금·다른 현장 정보는 표시되지 않습니다. 발주처 계정은{" "}
+              내부 원가·예상이익·미수금은 표시되지 않습니다. 여기서는 본사가 아무 현장이나 골라 볼 수 있지만, 실제 발주처는 공개받은 현장만 봅니다. 발주처 계정은{" "}
               <Link href="/admin?tab=members" className="font-bold text-theme-ink underline">
                 운영 관리 → 사용자
               </Link>
-              의 ‘직원에게 가입 안내 보내기’(발주처용)나 ‘사용자 추가’로 만들고, 공개할 현장을 정합니다.
+              의 ‘가입 안내 보내기’(발주처용)로 신청을 받아 승인하거나 ‘사용자 추가’로 만들고(가입 승인 담당만), 공개할 현장을 정합니다.
             </span>
           </Notice>
         )}

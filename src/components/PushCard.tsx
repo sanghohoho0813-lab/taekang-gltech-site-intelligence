@@ -58,13 +58,20 @@ export function PushCard({ size = "easy", audience = "field" }: { size?: "easy" 
         (st.canEnable ? (
           <p className={cx("rounded-xl bg-warn-bg px-3 py-2 text-ink-2", text)} data-testid="push-company-off">
             회사 알림이 아직 꺼져 있어요. 먼저{" "}
-            <a href="/admin?tab=settings" className="font-bold text-theme-ink underline">
+            <a href="/admin?tab=settings#company-push" className="font-bold text-theme-ink underline">
               운영 관리 → 운영 설정
             </a>
             에서 ‘회사 휴대폰 알림 켜기’를 누르세요.
           </p>
         ) : (
-          <p className={cx("rounded-xl bg-surface-2 px-3 py-2 text-ink-2", text)}>알림이 아직 준비되지 않았어요. 본사에 알려 주세요.</p>
+          // 누구에게 부탁할지 사람마다 다르게 (D-97 점검) — 본사 직원은 대표님께, 발주처는 태강지엘텍에, 현장 직원은 본사에
+          <p className={cx("rounded-xl bg-surface-2 px-3 py-2 text-ink-2", text)} data-testid="push-company-off-ask">
+            {audience === "hq"
+              ? "회사 알림이 아직 꺼져 있어요. 대표님께 ‘운영 관리 → 운영 설정 → 회사 휴대폰 알림 켜기’를 부탁하세요."
+              : audience === "partner"
+                ? "알림이 아직 준비되지 않았어요. 태강지엘텍 담당자에게 알려 주세요."
+                : "알림이 아직 준비되지 않았어요. 본사에 알려 주세요."}
+          </p>
         ))}
       {st?.kind === "ios-install" && (
         <ol className={cx("list-decimal space-y-1 rounded-xl bg-surface-2 py-2 pl-8 pr-3 text-ink-2", text)} data-testid="push-ios">
@@ -89,7 +96,7 @@ export function PushCard({ size = "easy", audience = "field" }: { size?: "easy" 
       {st?.kind === "on" && (
         <div className="space-y-2">
           <p className={cx("font-bold text-ok", text)} data-testid="push-active">
-            ✓ 이 휴대폰으로 알림을 받고 있어요
+            ✓ {big ? "이 휴대폰으로" : "이 기기로"} 알림을 받고 있어요
           </p>
           <div className={cx("grid gap-2", big ? "grid-cols-1" : "grid-cols-2")}>
             <button type="button" disabled={busy} onClick={() => act(testPush)} className={cx(btn, "border-2 border-line-strong bg-surface")} data-testid="push-test">

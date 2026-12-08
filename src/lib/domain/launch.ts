@@ -29,6 +29,8 @@ export interface MemberInfo {
   active: boolean;
   /** 회원가입 신청 상태 (D-90) — pending이면 아직 승인 대기 */
   signupStatus?: "pending" | "approved" | "rejected" | null;
+  /** 마지막으로 앱을 쓴 때 (D-97) — 가입 신청으로 들어온 사람은 임시 비밀번호가 없어 이것으로 첫 로그인을 본다 */
+  lastSeenAt?: string | null;
 }
 
 /** 서버에서만 아는 운영 상태 (D-91) — 시연에는 없다(null이면 항목을 빼고 본다) */
@@ -43,6 +45,8 @@ export interface PersonLaunch {
   sites: Site[];
   /** 첫 로그인(비밀번호 바꾸기) — 시연은 로그인이 없어 unknown */
   firstLogin: "done" | "pending" | "unknown";
+  /** 가입 신청으로 들어온 사람 (D-97) — 자기 비밀번호를 정했으므로 임시 비밀번호 새로 만들기 대상이 아니다 */
+  selfSignup?: boolean;
   device: "ready" | "warn" | "fail" | "none";
   consent: "agreed" | "outdated" | "none";
   firstIn?: string;
@@ -93,7 +97,7 @@ export function launchReport(db: DemoDB, members: MemberInfo[] | null, server: L
     );
   // 승인 대기 가입 신청 (D-90·D-91) — 신청한 직원은 승인 전까지 로그인할 수 없다
   const waiting = (members ?? []).filter((m) => m.signupStatus === "pending").length;
-  if (waiting) company.push({ key: "signup", label: "가입 신청", status: "warn", text: `${waiting}명 승인 대기 — 승인 전에는 로그인할 수 없습니다. ‘가입 신청’에서 승인하거나 승인 안 함`, fix: "members" });
+  if (waiting) company.push({ key: "signup", label: "가입 신청", status: "warn", text: `${waiting}명 승인 대기 — 승인 전에는 로그인할 수 없습니다. ‘운영 관리 → 사용자 → 가입 신청’에서 ‘승인’ 또는 ‘승인 안 함’을 눌러 주세요`, fix: "members" });
 
   const running = db.sites.filter((s) => s.status === "active");
   const sites = running.map((site) => {
@@ -124,17 +128,19 @@ export function launchReport(db: DemoDB, members: MemberInfo[] | null, server: L
       const check = (db.deviceChecks ?? []).find((c) => c.userId === user.id);
       const device = check ? deviceVerdict(check) : "none";
       const consent = consentState(db, user.id).state;
-      const firstLogin: PersonLaunch["firstLogin"] = !members ? "unknown" : m ? (m.mustChangePassword ? "pending" : "done") : "unknown";
+      // 가입 신청으로 들어온 사람은 처음부터 자기 비밀번호라 mustChangePassword가 없다 — 한 번도 앱을 안 썼으면 ‘첫 로그인 전’ (D-97 점검)
+      const selfSignup = m?.signupStatus === "approved";
+      const firstLogin: PersonLaunch["firstLogin"] = !members ? "unknown" : m ? (m.mustChangePassword || (selfSignup && !m.lastSeenAt) ? "pending" : "done") : "unknown";
       const firstIn = firstOf((db.attendance ?? []).filter((r) => r.userId === user.id).map((r) => r.workDate));
       const firstReport = firstOf(db.reports.filter((r) => r.createdBy === user.id && r.status !== "voided" && !r.importBatchId).map((r) => r.reportDate));
       const todo: string[] = [];
       if (!mySites.length) todo.push("담당 현장 지정");
-      if (firstLogin === "pending") todo.push("첫 로그인(새 비밀번호)");
+      if (firstLogin === "pending") todo.push(selfSignup ? "첫 로그인" : "첫 로그인(새 비밀번호)");
       if (device === "none") todo.push("내 휴대폰 점검");
       if (device === "fail") todo.push("휴대폰 설정 고치기");
       if (consent !== "agreed") todo.push(consent === "outdated" ? "위치 동의 다시" : "위치 동의(첫 출근 때)");
       const ready = !!mySites.length && firstLogin !== "pending" && (device === "ready" || device === "warn") && consent === "agreed";
-      return { user, email: m?.email, sites: mySites, firstLogin, device, consent, firstIn, firstReport, ready, todo };
+      return { user, email: m?.email, sites: mySites, firstLogin, selfSignup, device, consent, firstIn, firstReport, ready, todo };
     });
 
   const blockers = [

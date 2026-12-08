@@ -29,6 +29,8 @@ export const LOG_TYPE_LABEL: Record<string, string> = {
   feedback: "앱 의견",
   member: "사용자 관리",
   share: "보고서 링크",
+  backup: "전체 자료 백업",
+  login: "로그인",
 };
 
 export interface AuditFilter {

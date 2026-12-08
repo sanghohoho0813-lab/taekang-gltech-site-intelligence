@@ -34,18 +34,18 @@ interface MemberView {
   lastSeenAt: string | null;
   approver?: boolean;
   signupStatus: "pending" | "approved" | "rejected" | null;
-  signup: { phone: string; kind: SignupKind; note: string; requestedAt: string; decidedAt?: string; decidedByName?: string; reason?: string } | null;
+  signup: { phone: string; kind: SignupKind; note: string; requestedAt: string; decidedAt?: string; decidedByName?: string; reason?: string; conflict?: { at: string; name: string; phone: string; kind: SignupKind } } | null;
   createdAt: string | null;
 }
 type SignupKind = "field" | "manager" | "partner" | "other";
-const KIND_LABEL: Record<SignupKind, string> = { field: "현장 직원", manager: "본사 직원", partner: "발주처·협력사", other: "그 밖" };
+const KIND_LABEL: Record<SignupKind, string> = { field: "현장 직원", manager: "본사 직원", partner: "발주처·협력사", other: "기타" };
 const KIND_ROLE: Record<SignupKind, RoleId> = { field: "field", manager: "manager", partner: "partner", other: "field" };
 type Me = { id: string; role: RoleId; approver: boolean };
 
 const ROLES: RoleId[] = ["ceo", "manager", "field", "partner"];
 const ROLE_HELP: Record<RoleId, string> = {
   ceo: "모든 화면·설정",
-  manager: "손익·정산·조치 관리, 현장·사용자 관리 (대표 계정은 못 바꿈)",
+  manager: "손익·정산·조치 관리, 현장 관리 · 가입 승인 담당으로 지정되면 사용자 관리 (대표 계정은 못 바꿈)",
   field: "담당 현장 보고·내 조치만 (금액·이익률 안 보임)",
   partner: "지정 현장의 공정·요청만 (내부 정보 안 보임)",
 };
@@ -106,18 +106,25 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
 
   return (
     <div className="space-y-5">
+    {/* 승인 대기가 있으면 가입 신청을 맨 위에 (알림·처리 대기의 #signups 바로 가기가 바로 보이게 · D-97 점검) */}
+    {signups.length > 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch())} />}
     <InviteCard db={db} approver={!!me.approver} />
-    <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch())} />
+    {signups.length === 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch())} />}
     <Card data-testid="admin-members">
       <CardHeader
         title={members ? `사용자 ${people.filter((m) => m.active).length}명` : "사용자"}
-        sub="계정은 회사 이메일로 만들고, 처음 로그인할 때 본인이 비밀번호를 바꿉니다"
+        sub="‘사용자 추가’로 만든 계정은 처음 로그인할 때 본인이 비밀번호를 바꿉니다 · 직접 가입 신청한 사람은 신청할 때 정한 비밀번호를 씁니다"
         right={
           <Button variant="cta" icon={<Plus size={17} />} onClick={() => setEditing("new")} disabled={!me.approver} title={me.approver ? undefined : "계정 추가는 가입 승인 담당만 할 수 있습니다"} data-testid="member-new">
             사용자 추가
           </Button>
         }
       />
+      {!me.approver && (
+        <p className="mx-5 mb-3 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[0.82rem] font-semibold text-ink-2" data-testid="members-not-approver">
+          계정 추가·일시 정지·비밀번호 초기화·이메일·역할 바꾸기·가입 승인은 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 합니다 — 필요하면 대표님께 요청하세요.
+        </p>
+      )}
       {issued && (
         <div className="px-5 pb-3">
           <Notice tone="ok" title={`${issued.name} 계정 — 임시 비밀번호를 전달하세요 (이 화면을 닫으면 다시 볼 수 없음)`}>
@@ -174,6 +181,7 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
                 <Button size="sm" variant="ghost" icon={<Pencil size={14} />} onClick={() => setEditing(m)} disabled={m.role === "ceo" && me.role !== "ceo"}>
                   수정
                 </Button>
+                {me.approver && (
                 <Button
                   size="sm"
                   variant="ghost"
@@ -189,6 +197,7 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
                 >
                   비밀번호 초기화
                 </Button>
+                )}
                 {m.id !== me.id && m.devices > 0 && (
                   <Button size="sm" variant="ghost" icon={<LogOut size={14} />} disabled={m.role === "ceo" && me.role !== "ceo"} onClick={() => setAskOut(m.id)} data-testid="member-signout">
                     모든 기기 로그아웃
@@ -267,7 +276,19 @@ function SignupsCard({ db, me, signups, rejected, loaded, onApprove, onDone }: {
   const [showRejected, setShowRejected] = useState(false);
   const [busy, setBusy] = useState(false);
   void db;
-  if (!loaded || (!signups.length && !rejected.length)) return null;
+  // 처리 대기·휴대폰 알림의 ‘#signups’ 바로 가기로 들어오면 카드로 내려간다 (D-97 점검)
+  useEffect(() => {
+    if (!loaded || typeof window === "undefined" || window.location.hash !== "#signups") return;
+    const t = setTimeout(() => document.getElementById("signups")?.scrollIntoView({ block: "start" }), 300);
+    return () => clearTimeout(t);
+  }, [loaded]);
+  if (!loaded || (!me.approver && !signups.length && !rejected.length)) return null;
+  if (!signups.length && !rejected.length)
+    return (
+      <Card id="signups" className="scroll-mt-24" data-testid="signups-card" data-empty="1">
+        <CardHeader title="가입 신청" sub="아직 들어온 신청이 없습니다. ‘가입 안내 보내기’로 주소를 보내면 신청이 여기에 들어옵니다." />
+      </Card>
+    );
   const act = async (m: MemberView, body: Record<string, unknown>, ok: string) => {
     if (busy) return;
     setBusy(true);
@@ -284,7 +305,7 @@ function SignupsCard({ db, me, signups, rejected, loaded, onApprove, onDone }: {
     <Card id="signups" className="scroll-mt-24" data-testid="signups-card">
       <CardHeader
         title={signups.length ? `가입 신청 ${signups.length}건 — 승인 대기` : "가입 신청"}
-        sub={me.approver ? "승인하면 역할·현장을 정하고 바로 로그인할 수 있게 됩니다. 모르는 사람이면 ‘승인 안 함’ — 로그인할 수 없습니다." : "가입 승인은 가입 승인 담당(대표 권한 또는 지정된 본사 담당)만 할 수 있습니다."}
+        sub={me.approver ? "승인하면 역할·현장을 정하고 바로 로그인할 수 있게 됩니다. 모르는 사람이면 ‘승인 안 함’ — 로그인할 수 없습니다." : "가입 승인은 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 할 수 있습니다."}
       />
       {signups.length > 0 && (
         <ul className="divide-y divide-line border-t border-line">
@@ -300,6 +321,13 @@ function SignupsCard({ db, me, signups, rejected, loaded, onApprove, onDone }: {
                     {m.signup?.phone ? ` · ${m.signup.phone}` : ""} · {m.signup ? KIND_LABEL[m.signup.kind] : ""}
                   </p>
                   {m.signup?.note && <p className="text-[0.8rem] text-ink-2">남긴 말: {m.signup.note}</p>}
+                  {/* 같은 이메일·다른 비밀번호로 또 들어온 신청 (D-97) — 남의 이메일로 먼저 신청했을 수 있다 */}
+                  {m.signup?.conflict && (
+                    <p className="mt-1 rounded-lg bg-warn-bg px-2.5 py-1.5 text-[0.8rem] font-semibold text-ink" data-testid="signup-conflict">
+                      본인 확인 필요 — {fmtDateTime(m.signup.conflict.at)}에 같은 이메일로 다른 비밀번호의 신청이 또 들어왔습니다 ({m.signup.conflict.name}
+                      {m.signup.conflict.phone ? ` · ${m.signup.conflict.phone}` : ""}). 두 번호로 전화해 이메일 주인이 누구인지 확인한 뒤 승인하세요. 아니면 ‘승인 안 함’ 뒤 본인이 다시 신청하게 하세요.
+                    </p>
+                  )}
                   <p className="text-[0.74rem] text-ink-3">신청 {when(m.signup?.requestedAt ?? m.createdAt ?? undefined)}</p>
                 </div>
                 {me.approver && (
@@ -325,7 +353,7 @@ function SignupsCard({ db, me, signups, rejected, loaded, onApprove, onDone }: {
                       승인 안 함
                     </Button>
                     <Button size="sm" variant="ghost" icon={<Trash2 size={14} />} onClick={() => void act(m, { action: "delete" }, "가입 신청을 지웠습니다")} data-testid="signup-delete">
-                      기록 없이 지우기 (장난·중복)
+                      신청 지우기 (장난·중복)
                     </Button>
                   </div>
                 </div>
@@ -424,6 +452,16 @@ function ApproveModal({ db, me, member, onClose, onDone }: { db: DemoDB; me: Me;
             ))}
           </div>
         </fieldset>
+        {me.role !== "ceo" && (
+          <p className="-mt-2 text-[0.78rem] text-ink-3" data-testid="ap-ceo-note">
+            ‘대표자’ 권한은 대표 권한 계정만 줄 수 있습니다. 대표님 계정이면 대표 권한 계정에게 승인을 부탁하세요.
+          </p>
+        )}
+        {(role === "field" || role === "partner") && db.sites.length === 0 && (
+          <p className="rounded-xl bg-surface-2 px-3 py-2 text-[0.8rem] text-ink-2" data-testid="ap-no-sites">
+            아직 등록된 현장이 없습니다 — 지금 승인하고, 현장을 등록한 뒤 이 사람의 ‘수정’에서 {role === "field" ? "담당 현장" : "공개할 현장"}을 정하세요.
+          </p>
+        )}
         {(role === "field" || role === "partner") && db.sites.length > 0 && (
           <fieldset>
             <legend className="mb-1.5 text-[0.88rem] font-semibold">{role === "field" ? "담당 현장" : "공개할 현장"}</legend>
@@ -534,14 +572,15 @@ function MemberModal({ db, me, member, onClose, onSaved }: { db: DemoDB; me: Me;
           </Field>
         </div>
         <Field label="이메일 (로그인 아이디)" htmlFor="mf-email" required error={errors.email}>
-          <input id="mf-email" type="email" className={inputCls} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
+          <input id="mf-email" type="email" className={cx(inputCls, member && !me.approver && "bg-surface-2 text-ink-3")} readOnly={!!member && !me.approver} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
         </Field>
+        {member && !me.approver && <p className="-mt-2 text-[0.78rem] text-ink-3">이메일(로그인 아이디)·역할은 가입 승인 담당만 바꿀 수 있습니다.</p>}
         <fieldset>
           <legend className="mb-1.5 text-[0.88rem] font-semibold">역할</legend>
           <div className="grid gap-2 sm:grid-cols-2">
             {roles.map((r) => (
               <label key={r} className={cx("press cursor-pointer rounded-xl border px-3 py-2.5 text-[0.84rem]", f.role === r ? "border-active bg-active-soft" : "border-line hover:bg-surface-2")}>
-                <input type="radio" name="mf-role" className="sr-only" checked={f.role === r} onChange={() => setF({ ...f, role: r })} data-testid={`mf-role-${r}`} />
+                <input type="radio" name="mf-role" className="sr-only" checked={f.role === r} disabled={!!member && !me.approver} onChange={() => setF({ ...f, role: r })} data-testid={`mf-role-${r}`} />
                 <span className="block font-bold">{ROLE_LABEL[r]}</span>
                 <span className="block text-[0.74rem] text-ink-3">{ROLE_HELP[r]}</span>
               </label>

@@ -26,6 +26,18 @@ export interface OutboxStore {
   all(): Promise<OutboxItem[]>;
   put(item: OutboxItem): Promise<void>;
   remove(id: string): Promise<void>;
+  /**
+   * 아직 보관함에 있을 때만, 지금 저장된 내용 위에 바뀐 칸만 고쳐 쓴다 (D-97 점검).
+   * 없으면 put으로 통째로 쓴다(시험용 저장소). 앱 뒤에서 서비스워커가 이미 보낸 기록이 되살아나거나,
+   * 로그아웃 때 지운 위치 좌표가 오래된 사본으로 돌아오지 않게.
+   */
+  patch?(id: string, patch: Partial<OutboxItem>): Promise<void>;
+}
+
+/** 서비스워커(public/sw-outbox.js LOCK)와 같은 이름 — 둘이 동시에 보내지 않게 차례로 잡는다 (D-97) */
+export const SEND_LOCK = "tk-outbox-send";
+export interface LockManagerLike {
+  request<T>(name: string, fn: () => Promise<T>): Promise<T>;
 }
 
 /** 서버 호출 (테스트에서 바꿔 끼움) */
@@ -70,6 +82,7 @@ export function sendOrder(items: OutboxItem[]): OutboxItem[] {
 
 /** 오래된 것부터 차례로 보낸다. 인터넷이 아직 안 되면(서버가 잠시 바쁜 것 포함) 멈춘다 */
 export async function flushWith(store: OutboxStore, userId: string, runner: Runner): Promise<FlushResult> {
+  const save = (it: OutboxItem, patch: Partial<OutboxItem>) => (store.patch ? store.patch(it.id, patch) : store.put({ ...it, ...patch }));
   const items = sendOrder((await store.all()).filter((i) => i.userId === userId && !i.failed));
   let sent = 0;
   let failed = 0;
@@ -78,7 +91,7 @@ export async function flushWith(store: OutboxStore, userId: string, runner: Runn
   const failedIn = new Set<unknown>();
   for (const it of items) {
     if (it.name === "checkOut" && failedIn.has(it.args.siteId)) {
-      await store.put({ ...it, args: withoutLocation(it.args), failed: "앞의 출근이 기록되지 않아 이 퇴근도 보내지 않았어요" });
+      await save(it, { args: withoutLocation(it.args), failed: "앞의 출근이 기록되지 않아 이 퇴근도 보내지 않았어요" });
       failed += 1;
       continue;
     }
@@ -92,7 +105,7 @@ export async function flushWith(store: OutboxStore, userId: string, runner: Runn
         await store.remove(it.id);
         sent += 1;
       } else if (e instanceof CommandError && e.code === "NETWORK") {
-        await store.put({ ...it, tries: it.tries + 1 });
+        await save(it, { tries: it.tries + 1 });
         offline = true;
         break;
       } else if (e instanceof CommandError && /로그인/.test(e.message)) {
@@ -101,7 +114,7 @@ export async function flushWith(store: OutboxStore, userId: string, runner: Runn
         break;
       } else {
         // 다시 보내도 안 되는 기록 — 출퇴근이면 휴대폰에 남은 위치 좌표는 지운다
-        await store.put({ ...it, ...(isAtt(it) ? { args: withoutLocation(it.args) } : {}), tries: it.tries + 1, failed: e instanceof Error ? e.message : "보내지 못했습니다" });
+        await save(it, { ...(isAtt(it) ? { args: withoutLocation(it.args) } : {}), tries: it.tries + 1, failed: e instanceof Error ? e.message : "보내지 못했습니다" });
         if (it.name === "checkIn") failedIn.add(it.args.siteId);
         failed += 1;
       }
@@ -147,6 +160,13 @@ export const idbStore: OutboxStore = {
   all: async () => ((await tx<OutboxItem[]>("readonly", (s) => s.getAll())) ?? []) as OutboxItem[],
   put: async (item) => void (await tx("readwrite", (s) => void s.put(item))),
   remove: async (id) => void (await tx("readwrite", (s) => void s.delete(id))),
+  patch: async (id, patch) =>
+    void (await tx("readwrite", (s) => {
+      const g = s.get(id);
+      g.onsuccess = () => {
+        if (g.result) s.put({ ...(g.result as OutboxItem), ...patch });
+      };
+    })),
 };
 
 const EVENT = "tk-outbox-change";
@@ -203,7 +223,8 @@ export async function scrubQueuedLocation(userId?: string): Promise<void> {
     for (const it of await idbStore.all()) {
       if (!isAtt(it) || (userId && it.userId !== userId)) continue;
       if (!it.args.sample && !it.args.consent) continue;
-      await idbStore.put({ ...it, args: withoutLocation(it.args) });
+      // 그 사이 보내져 지워진 기록은 되살리지 않는다 (D-97)
+      await idbStore.patch!(it.id, { args: withoutLocation(it.args) });
     }
     outboxChanged();
   } catch {
@@ -221,11 +242,15 @@ export async function outboxRemove(id: string) {
  * 보내는 도중에 다시 불리면(예: 끊긴 채 시작한 시도가 아직 도는 중에 ‘연결됨’ 신호) 끝난 뒤 한 번 더 보낸다 —
  * 그렇지 않으면 연결이 돌아와도 다음 30초 재시도까지 기다리게 된다.
  */
-export function makeFlusher(store: OutboxStore, onDone: () => void = () => {}) {
+export function makeFlusher(store: OutboxStore, onDone: () => void = () => {}, locks: () => LockManagerLike | null = browserLocks) {
   let flushing: Promise<FlushResult> | null = null;
   let again = false;
-  const once = (userId: string, runner: Runner) =>
-    flushWith(store, userId, runner).catch((): FlushResult => ({ sent: 0, failed: 0, waiting: 0, offline: true }));
+  // 서비스워커가 보내는 중이면 끝날 때까지 기다렸다가, 그때 남은 것만 보낸다 (D-97 점검)
+  const once = (userId: string, runner: Runner) => {
+    const l = locks();
+    const run = () => flushWith(store, userId, runner);
+    return (l ? l.request(SEND_LOCK, run) : run()).catch((): FlushResult => ({ sent: 0, failed: 0, waiting: 0, offline: true }));
+  };
   return (userId: string, runner: Runner): Promise<FlushResult> => {
     if (flushing) {
       again = true;
@@ -244,6 +269,10 @@ export function makeFlusher(store: OutboxStore, onDone: () => void = () => {}) {
     });
     return flushing;
   };
+}
+
+function browserLocks(): LockManagerLike | null {
+  return typeof navigator !== "undefined" && (navigator as { locks?: LockManagerLike }).locks ? (navigator as unknown as { locks: LockManagerLike }).locks : null;
 }
 
 export const flushOutbox = makeFlusher(idbStore, () => outboxChanged());

@@ -8,3 +8,11 @@ import type { CompanySettings } from "./types";
 export function helpPhoneOf(s: Pick<CompanySettings, "helpPhone" | "publicPhone"> | undefined | null): string | undefined {
   return s?.helpPhone?.trim() || s?.publicPhone?.trim() || undefined;
 }
+
+/**
+ * 가입 안내(D-91)에 넣을 번호 (D-97) — 발주처용은 공개용 대표 번호를 먼저(현장 문의 번호는 개인 휴대폰일 수 있음),
+ * 직원용은 현장 문의 번호를 먼저.
+ */
+export function invitePhoneOf(s: Pick<CompanySettings, "helpPhone" | "publicPhone"> | undefined | null, kind: string): string | undefined {
+  return kind === "partner" ? s?.publicPhone?.trim() || s?.helpPhone?.trim() || undefined : helpPhoneOf(s);
+}
