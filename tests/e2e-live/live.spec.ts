@@ -1722,10 +1722,10 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await phone.locator("#su-pw").fill("abcdefgh");
     await phone.locator("#su-pw2").fill("abcdefgh");
     await phone.getByTestId("signup-submit").click();
-    // 칸마다 빨간 글씨 + 맨 아래 안내는 화면 맨 위 칸(휴대폰)부터 · 나머지 몇 곳인지
+    // 칸마다 빨간 글씨 + 맨 아래 안내는 화면 맨 위 칸(휴대폰)부터 · 나머지 몇 곳인지 (비밀번호·하는 일·동의)
     await expect(phone.getByText("휴대폰 번호를 확인해 주세요. (예: 010-1234-5678)", { exact: true })).toBeVisible();
     await expect(phone.getByText("비밀번호에 영문과 숫자를 함께 넣어 주세요.", { exact: true })).toBeVisible();
-    await expect(phone.getByTestId("signup-error")).toContainText(/^휴대폰 번호를 확인해 주세요.*그 밖에 1곳도/);
+    await expect(phone.getByTestId("signup-error")).toHaveText("휴대폰 번호를 확인해 주세요. (예: 010-1234-5678) 그 밖에 3곳도 빨간 글씨를 확인해 주세요.");
     // 2) 이미 있는 계정의 이메일로 신청 — 새 신청과 같은 답(가입 여부를 알 수 없음) · 아무것도 바뀌지 않음
     const form = (email: string) => ({ name: "누군가", email, password: "Probe2026a", phone: "010-4444-5555", title: "", kind: "field", note: "", agree: true });
     const a = await anon.request.post("/api/auth/signup", { data: form(FIELD.email) });
