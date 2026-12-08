@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { CloudUpload, Trash2, WifiOff } from "lucide-react";
 import { run } from "@/lib/data/store";
 import { IS_LIVE } from "@/lib/mode";
-import { flushOutbox, onOutboxChange, outboxFor, outboxRemove, type OutboxItem, type Runner } from "@/lib/browser/outbox";
+import { flushOutbox, onOutboxChange, outboxChanged, outboxFor, outboxRemove, requestBackgroundSync, type OutboxItem, type Runner } from "@/lib/browser/outbox";
 
 const runner: Runner = (name, args) => run(name, args as never);
 const WHAT: Record<OutboxItem["name"], string> = { submitFieldReport: "보고", checkIn: "출퇴근", checkOut: "출퇴근", recordMaterial: "자재 기록" };
@@ -49,8 +49,19 @@ export function OutboxRunner({ userId }: { userId: string | undefined }) {
   useEffect(() => {
     if (!IS_LIVE || !userId || !waiting) return;
     const t = window.setInterval(() => void flushOutbox(userId, runner), 30_000);
+    // 보관 중인 기록이 있으면 앱을 닫아도 신호가 돌아올 때 보내도록 브라우저에 맡긴다 (D-95 · 지원하는 휴대폰만)
+    void requestBackgroundSync();
     return () => window.clearInterval(t);
   }, [userId, waiting]);
+  useEffect(() => {
+    // 서비스워커가 백그라운드로 보냈으면 보관함 표시를 새로 고친다 (D-95)
+    if (!IS_LIVE || typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const onMsg = (e: MessageEvent) => {
+      if ((e.data as { type?: string } | null)?.type === "tk-outbox-synced") outboxChanged();
+    };
+    navigator.serviceWorker.addEventListener("message", onMsg);
+    return () => navigator.serviceWorker.removeEventListener("message", onMsg);
+  }, []);
   return null;
 }
 

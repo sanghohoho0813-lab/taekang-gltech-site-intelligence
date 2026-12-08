@@ -290,7 +290,9 @@ test("D-88 사용성: 파일마다 종류 · 잘못 고른 종류 고치기 · �
   // 견적서 사진을 ‘변경계약서’로 잘못 올렸다 → 고치기 (관리자도 견적 → 다른 종류는 가능)
   await done.getByTestId("co-evidence-file").filter({ hasText: "견적서사진.jpg" }).click();
   await view.getByTestId("co-evidence-edit").click();
-  await view.getByTestId("co-evidence-edit-kind-other").check({ force: true });
+  // 숨긴 라디오(sr-only)를 직접 누르면 창 스크롤 중에 ‘화면 밖’으로 흔들린다 — 사람처럼 감싼 글자를 누른다 (D-95 회귀에서 발견)
+  await view.locator("label", { has: page.getByTestId("co-evidence-edit-kind-other") }).click();
+  await expect(view.getByTestId("co-evidence-edit-kind-other")).toBeChecked();
   await view.getByTestId("co-evidence-edit-confirm").click();
   await expect(view).toContainText("그 밖의 자료");
   await view.getByRole("button", { name: "닫기" }).last().click();

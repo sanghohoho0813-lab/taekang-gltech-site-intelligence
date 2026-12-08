@@ -4,7 +4,7 @@ import { gunzipSync } from "node:zlib";
  * + 보안 경계 (로그인 없음·권한 없음·다른 사이트 요청·역할별 데이터)
  * 테스트는 순서대로 같은 DB를 이어서 쓴다.
  */
-import { test, expect, type Browser, type Page } from "@playwright/test";
+import { test, expect, chromium, type Browser, type Page } from "@playwright/test";
 
 const CEO = { email: "ceo@taekang.test", password: "Taekang2026" };
 const FIELD = { email: "park@taekang.test", password: "ParkField2026" };
@@ -766,6 +766,61 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const st = (await (await hq.request.get("/api/state")).json()).db;
     const last = (st.reports as { siteId: string; photoIds: string[]; createdAt: string }[]).filter((r) => r.siteId === siteId).sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
     expect(last.photoIds).toHaveLength(1);
+  });
+
+  test("앱을 닫아도 보냄 (D-95): 끊긴 채 보관한 보고 → 브라우저에 백그라운드 보내기 예약 → 앱을 닫은 뒤 신호가 돌아오면 서비스워커가 보냄 → 본사에 1건 · 다시 열면 보관함 비어 있음", async ({ browser }) => {
+    const hq = await login(browser, CEO.email, CEO.password);
+    const countReports = async () => ((await (await hq.request.get("/api/state")).json()).db.reports as { siteId: string }[]).filter((r) => r.siteId === siteId).length;
+    const before = await countReports();
+    // 기본 시험 브라우저(헤드리스 셸)에는 백그라운드 동기화가 빠져 있다 → 실제 크롬과 같은 전체 Chromium으로
+    // (Playwright가 설치한 chromium · 다른 경로면 PW_CHROMIUM_PATH)
+    // 서비스워커가 보내는 요청도 시험에서 끊고 이을 수 있게 (Playwright 실험 옵션 — 이 시험 브라우저에만 영향)
+    process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS = "1";
+    const full = await chromium.launch(process.env.PW_CHROMIUM_PATH ? { executablePath: process.env.PW_CHROMIUM_PATH } : { channel: "chromium" });
+    test.info().annotations.push({ type: "browser", description: `full chromium ${full.version()}` });
+    const page = await login(full, FIELD.email, FIELD.password, { width: 390, height: 844 });
+    // 시험 브라우저는 백그라운드 동기화 권한이 기본으로 꺼져 있다 (안드로이드 크롬은 기본 허용)
+    await page.context().grantPermissions(["background-sync"]);
+    await page.goto("/field");
+    // 운영판은 모든 휴대폰에 서비스워커를 올린다 (D-77) — 준비될 때까지
+    await page.evaluate(async () => void (await navigator.serviceWorker.ready));
+    await page.getByTestId("easy-go-photo").click();
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+    await page.getByTestId("photo-album").setInputFiles({ name: "basement2.png", mimeType: "image/png", buffer: png });
+    await page.getByTestId("easy-next").click();
+    // 지하층: 휴대폰 전체가 인터넷 안 됨 (화면·서비스워커 모두 — 브라우저 단위로 서버 요청을 끊는다)
+    const ctx = page.context();
+    await ctx.route("**/api/**", (r) => r.abort("internetdisconnected"));
+    await page.getByTestId("submit-report").click();
+    await expect(page.getByTestId("report-queued")).toBeVisible();
+    // 보관하면서 브라우저에 ‘신호가 돌아오면 보내기’를 맡겼다 (브라우저가 바로 한 번 시도하지만 끊겨 있어 못 보냄 → 나중에 다시)
+    expect(await page.evaluate(async () => "sync" in (await navigator.serviceWorker.ready))).toBe(true);
+    await page.waitForTimeout(2000);
+    expect(await countReports()).toBe(before);
+    // 앱을 닫는다 (화면 코드는 더 이상 돌지 않음) → 신호가 돌아온 뒤 브라우저가 서비스워커의 백그라운드 보내기를 다시 부른다
+    const origin = new URL(page.url()).origin;
+    await page.close();
+    await ctx.unroute("**/api/**");
+    const blank = await ctx.newPage();
+    const cdp = await ctx.newCDPSession(blank);
+    const regs: { registrationId: string; scopeURL: string; isDeleted: boolean }[] = [];
+    cdp.on("ServiceWorker.workerRegistrationUpdated", (e: { registrations: typeof regs }) => regs.push(...e.registrations));
+    await cdp.send("ServiceWorker.enable");
+    await expect.poll(() => regs.some((r) => r.scopeURL === `${origin}/` && !r.isDeleted)).toBe(true);
+    const reg = regs.find((r) => r.scopeURL === `${origin}/` && !r.isDeleted)!;
+    await cdp.send("ServiceWorker.dispatchSyncEvent", { origin, registrationId: reg.registrationId, tag: "tk-outbox", lastChance: false });
+    await expect.poll(countReports, { timeout: 15_000 }).toBe(before + 1);
+    // 앱을 다시 열면 보관함이 비어 있고, 한 번 더 보내도 중복으로 쌓이지 않는다
+    const again = await ctx.newPage();
+    await again.goto("/field");
+    await expect(again.getByTestId("easy-go-report")).toBeVisible();
+    await expect(again.getByTestId("outbox")).toHaveCount(0);
+    expect(await countReports()).toBe(before + 1);
+    await cdp.send("ServiceWorker.dispatchSyncEvent", { origin, registrationId: reg.registrationId, tag: "tk-outbox", lastChance: false });
+    await again.waitForTimeout(1500);
+    expect(await countReports()).toBe(before + 1);
+    await full.close();
+    delete process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS;
   });
 
   test("통신이 끊겨도 자재 기록이 사라지지 않음 (D-63): 휴대폰에 보관 → 첫 화면 안내 → 연결되면 보내기 → 본사에 1건만", async ({ browser }) => {

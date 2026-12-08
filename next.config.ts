@@ -90,6 +90,14 @@ const nextConfig: NextConfig = {
           { key: "Content-Type", value: "application/javascript; charset=utf-8" },
         ],
       },
+      {
+        // 서비스워커가 불러 쓰는 보관함 보내기 (D-95) — 서비스워커와 함께 바로 새로 받게
+        source: "/sw-outbox.js",
+        headers: [
+          { key: "Cache-Control", value: "no-cache, max-age=0" },
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+        ],
+      },
     ];
   },
 };

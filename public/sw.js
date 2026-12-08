@@ -1,9 +1,16 @@
-/* TAEKANG 현장 — 알림 + 오프라인 안내 서비스워커 (D-37 · D-77)
+/* TAEKANG 현장 — 알림 + 오프라인 안내 + 보관함 백그라운드 보내기 서비스워커 (D-37 · D-77 · D-95)
  * 화면·데이터는 저장(캐시)하지 않는다. 저장하는 것은 ‘인터넷 연결 없음’ 안내 한 장뿐이다.
  * 홈 화면 아이콘으로 지하에서 열었을 때 브라우저 오류 화면 대신 한국어 안내가 뜨게 한다 (D-77 리허설).
  */
 const OFFLINE_CACHE = "tk-offline-v1";
 const OFFLINE_URL = "/offline.html";
+
+// 휴대폰 보관함 백그라운드 보내기 (D-95) — 파일을 못 받아도 알림·오프라인 안내는 그대로 동작한다
+try {
+  importScripts("/sw-outbox.js");
+} catch (e) {
+  /* 백그라운드 보내기만 빠지고, 앱을 열면 화면이 보낸다 */
+}
 
 self.addEventListener("install", (event) => {
   event.waitUntil(
@@ -76,6 +83,18 @@ self.addEventListener("notificationclick", (event) => {
         }
       }
       return self.clients.openWindow(url);
+    }),
+  );
+});
+
+// 신호가 돌아오면(앱을 닫아 둬도) 휴대폰 보관함을 보낸다 — 브라우저가 ‘tk-outbox’ 동기화를 부른다 (D-95)
+self.addEventListener("sync", (event) => {
+  if (!self.tkOutbox || event.tag !== self.tkOutbox.TAG) return;
+  event.waitUntil(
+    self.tkOutbox.flush(self.tkOutbox.idbDeps()).then(async (r) => {
+      // 열려 있는 화면에 알려 보관함 표시를 새로 고친다
+      const list = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
+      for (const c of list) c.postMessage({ type: "tk-outbox-synced", sent: r.sent, failed: r.failed });
     }),
   );
 });

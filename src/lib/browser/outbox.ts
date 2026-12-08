@@ -158,10 +158,31 @@ export const onOutboxChange = (fn: () => void) => {
   return () => window.removeEventListener(EVENT, fn);
 };
 
+/** 서비스워커 백그라운드 보내기 이름 — public/sw-outbox.js 의 TAG 와 같아야 한다 (D-95) */
+export const SYNC_TAG = "tk-outbox";
+
+/**
+ * 신호가 돌아오면 앱을 닫아 둬도 보내 달라고 브라우저에 맡긴다 (D-95 · 안드로이드 크롬·삼성 인터넷).
+ * 지원하지 않는 브라우저(아이폰 등)·서비스워커가 없으면 아무것도 하지 않는다 — 화면이 열려 있을 때 보내는 방식은 그대로.
+ */
+export async function requestBackgroundSync(): Promise<boolean> {
+  try {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return false;
+    const reg = await navigator.serviceWorker.getRegistration("/");
+    const sync = (reg as unknown as { sync?: { register(tag: string): Promise<void> } } | undefined)?.sync;
+    if (!sync) return false;
+    await sync.register(SYNC_TAG);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export async function outboxAdd(item: Omit<OutboxItem, "tries" | "createdAt">): Promise<boolean> {
   try {
     await idbStore.put({ ...item, tries: 0, createdAt: new Date().toISOString() });
     outboxChanged();
+    void requestBackgroundSync();
     return true;
   } catch {
     return false;
