@@ -129,6 +129,9 @@ function DeviceLine({ device }: { device?: DeviceCheck }) {
           {DEVICE_CHECK_LABEL[k]}
         </span>
       ))}
+      {/* 못 보낸 보고를 앱을 닫아도 보내는 휴대폰인지 (D-95·D-97) — 아이폰은 앱을 열어야 보냄 */}
+      {device.items.bgsend === "ok" && <span className="rounded-md bg-ok-bg px-1.5 py-0.5" data-testid="usage-bgsend">앱을 닫아도 보냄</span>}
+      {device.items.bgsend === "skip" && <span className="rounded-md bg-surface-3 px-1.5 py-0.5" data-testid="usage-bgsend">앱을 열어야 보냄</span>}
     </p>
   );
 }

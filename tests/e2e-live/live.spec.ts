@@ -838,6 +838,18 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await cdp.send("ServiceWorker.dispatchSyncEvent", { origin, registrationId: reg.registrationId, tag: "tk-outbox", lastChance: false });
     await again.waitForTimeout(1500);
     expect(await countReports()).toBe(before + 1);
+    // 휴대폰 점검 (D-97): 이 휴대폰은 ‘앱을 닫아도 보내기’가 됨 → 본사 사용 현황에 표시
+    await ctx.grantPermissions(["geolocation", "background-sync"]);
+    await ctx.setGeolocation({ latitude: 37.5012, longitude: 127.0396, accuracy: 15 });
+    const chk = await ctx.newPage();
+    await chk.goto("/field/check");
+    await chk.getByTestId("device-start").click();
+    await expect(chk.locator('[data-testid="device-item"][data-key="bgsend"]')).toHaveAttribute("data-status", "ok", { timeout: 30_000 });
+    await chk.getByTestId("device-photo-skip").click();
+    await chk.getByTestId("device-send").click();
+    await expect(chk.getByTestId("device-sent")).toBeVisible();
+    await hq.goto("/usage");
+    await expect(hq.getByTestId("usage-user").filter({ hasText: "박현장" }).getByTestId("usage-bgsend")).toHaveText("앱을 닫아도 보냄");
     await full.close();
     delete process.env.PW_EXPERIMENTAL_SERVICE_WORKER_NETWORK_EVENTS;
   });

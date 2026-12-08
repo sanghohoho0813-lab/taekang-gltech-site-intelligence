@@ -4,7 +4,8 @@
  * 실제 현장 문제의 대부분은 휴대폰 설정(위치 막힘, 카카오톡 안 브라우저, 아이폰 홈 화면 미추가)이다.
  */
 
-export const DEVICE_CHECK_KEYS = ["network", "location", "photo", "storage", "push", "home", "browser"] as const;
+/** bgsend: 앱을 닫아도 보관함 보내기(백그라운드 동기화 · D-95) — 지원 안 하면 ‘skip’(판정에 넣지 않음 · 아이폰) (D-97) */
+export const DEVICE_CHECK_KEYS = ["network", "location", "photo", "storage", "push", "bgsend", "home", "browser"] as const;
 export type DeviceCheckKey = (typeof DEVICE_CHECK_KEYS)[number];
 export type DeviceCheckStatus = "ok" | "warn" | "fail" | "skip";
 export type DevicePlatform = "ios" | "android" | "other";
@@ -29,6 +30,7 @@ export const DEVICE_CHECK_LABEL: Record<DeviceCheckKey, string> = {
   photo: "사진 찍어 올리기",
   storage: "휴대폰 저장 공간",
   push: "휴대폰 알림",
+  bgsend: "앱을 닫아도 보내기",
   home: "홈 화면 아이콘",
   browser: "브라우저",
 };
@@ -94,6 +96,13 @@ export function deviceFix(key: DeviceCheckKey, status: DeviceCheckStatus, platfo
     case "push":
       if (status === "skip") return "";
       return ios ? "알림이 꺼져 있습니다. 먼저 홈 화면에 추가한 아이콘으로 열고, ‘내 정보’에서 ‘알림 켜기’를 누르세요." : "알림이 꺼져 있습니다. ‘내 정보’에서 ‘알림 켜기’를 누르면 본사 지시가 바로 옵니다.";
+    case "bgsend":
+      // 지원 안 함(아이폰 등)은 고칠 수 없으니 판정에 넣지 않고 쓰는 법만 알려 준다
+      if (status === "skip")
+        return ios
+          ? "아이폰은 앱을 닫아 두면 못 보낸 보고를 보내지 못해요. 지하에서 올라오면 앱을 한 번 열어 주세요 — 열면 바로 보냅니다."
+          : "이 브라우저는 앱을 닫아 두면 보내지 못해요. 크롬이나 삼성 인터넷으로 열면 닫아 둬도 신호가 돌아올 때 보냅니다.";
+      return "휴대폰 설정에서 ‘백그라운드 동기화’가 꺼져 있습니다. 크롬: 오른쪽 위 점 세 개 → 설정 → 사이트 설정 → 백그라운드 동기화 → 허용. 꺼져 있어도 앱을 열면 보냅니다.";
     case "home":
       return ios ? "홈 화면에 추가하면 앱처럼 바로 열리고 알림도 받을 수 있습니다. Safari 아래 공유 버튼 → ‘홈 화면에 추가’." : "홈 화면에 추가하면 앱처럼 바로 열립니다. 크롬 오른쪽 위 점 세 개 → ‘홈 화면에 추가’.";
     case "browser":

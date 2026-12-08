@@ -67,6 +67,23 @@ export async function checkPush(live: boolean): Promise<DeviceCheckStatus> {
   return "warn";
 }
 
+/**
+ * 앱을 닫아도 보내기 (D-95 백그라운드 동기화 · D-97) — 서비스워커에 시험 예약을 한 번 걸어 본다.
+ * 지원 안 함(아이폰·오래된 브라우저) → skip · 설정에서 막힘 → warn · 됨 → ok. 시험 예약은 서비스워커가 무시한다(보관함 이름이 다름).
+ */
+export async function checkBackgroundSend(live: boolean): Promise<DeviceCheckStatus> {
+  if (!live || typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("SyncManager" in window)) return "skip";
+  try {
+    const reg = (await navigator.serviceWorker.getRegistration("/")) ?? (await Promise.race([navigator.serviceWorker.ready, new Promise<undefined>((r) => setTimeout(() => r(undefined), 5_000))]));
+    const sync = (reg as unknown as { sync?: { register(tag: string): Promise<void> } } | undefined)?.sync;
+    if (!sync) return "skip";
+    await sync.register("tk-check");
+    return "ok";
+  } catch {
+    return "warn";
+  }
+}
+
 export function checkHome(): DeviceCheckStatus {
   const standalone = window.matchMedia?.("(display-mode: standalone)").matches || (navigator as unknown as { standalone?: boolean }).standalone === true;
   return standalone ? "ok" : "warn";

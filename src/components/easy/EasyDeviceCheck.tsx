@@ -11,7 +11,7 @@ import { run } from "@/lib/data/store";
 import { CommandError } from "@/lib/data/commands";
 import { IS_LIVE } from "@/lib/mode";
 import { DEVICE_CHECK_KEYS, DEVICE_CHECK_LABEL, VERDICT_LABEL, deviceFix, deviceVerdict, summarizeUa, type DeviceCheckKey, type DeviceCheckStatus } from "@/lib/domain/device";
-import { checkHome, checkLocation, checkNetwork, checkPush, checkStorage } from "@/lib/browser/deviceCheck";
+import { checkBackgroundSend, checkHome, checkLocation, checkNetwork, checkPush, checkStorage } from "@/lib/browser/deviceCheck";
 import { cx } from "@/components/ui/primitives";
 import { downscalePhoto } from "./photo";
 import { EasyPageHead } from "./ui";
@@ -53,6 +53,8 @@ export function EasyDeviceCheck() {
     set("storage", await checkStorage());
     setCurrent("push");
     set("push", await checkPush(IS_LIVE));
+    setCurrent("bgsend");
+    set("bgsend", await checkBackgroundSend(IS_LIVE));
     setCurrent("home");
     set("home", checkHome());
     setCurrent(null);
@@ -91,7 +93,7 @@ export function EasyDeviceCheck() {
       {phase === "intro" && (
         <div className="space-y-4">
           <ul className="list-disc space-y-1.5 pl-5 text-[1.05rem] leading-relaxed">
-            <li>인터넷·위치·저장 공간·알림·홈 화면을 차례로 확인해요.</li>
+            <li>인터넷·위치·저장 공간·알림·앱을 닫아도 보내기·홈 화면을 차례로 확인해요.</li>
             <li>위치는 잘 잡히는지만 보고 <b>기록하지 않아요</b>. 위치를 물어보면 ‘허용’을 눌러 주세요.</li>
             <li>마지막에 사진을 한 장 찍어 봐요 (아무거나 괜찮아요).</li>
           </ul>
@@ -105,13 +107,14 @@ export function EasyDeviceCheck() {
         <ul className="divide-y divide-line rounded-2xl border-2 border-line bg-surface" data-testid="device-items">
           {DEVICE_CHECK_KEYS.map((k) => {
             const s = items[k];
-            const fix = s ? deviceFix(k, s, ua.platform, ua.inApp) : "";
+            // 시연판은 서비스워커가 없어 ‘앱을 닫아도 보내기’ 안내를 하지 않는다
+            const fix = s && !(k === "bgsend" && !IS_LIVE) ? deviceFix(k, s, ua.platform, ua.inApp) : "";
             return (
               <li key={k} className="px-4 py-3" data-testid="device-item" data-key={k} data-status={s ?? "pending"}>
                 <p className="flex items-center gap-2.5 text-[1.12rem] font-bold">
                   {s ? ICON[s] : current === k ? <Loader2 size={26} className="animate-spin text-ink-3" aria-hidden /> : <span className="inline-block size-[26px] rounded-full border-2 border-line" aria-hidden />}
                   {DEVICE_CHECK_LABEL[k]}
-                  <span className="ml-auto text-[0.98rem] font-semibold text-ink-2">{s ? WORD[s] : current === k ? "확인 중…" : ""}</span>
+                  <span className="ml-auto text-[0.98rem] font-semibold text-ink-2">{s ? (k === "bgsend" && s === "skip" ? (IS_LIVE ? "앱을 열면 보냄" : WORD.skip) : WORD[s]) : current === k ? "확인 중…" : ""}</span>
                 </p>
                 {k === "browser" && s && <p className="mt-0.5 pl-9 text-[0.95rem] text-ink-3">{ua.browser}</p>}
                 {k === "location" && accuracy !== undefined && <p className="mt-0.5 pl-9 text-[0.95rem] text-ink-3">정확도 약 {Math.round(accuracy)}m</p>}

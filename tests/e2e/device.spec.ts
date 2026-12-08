@@ -36,6 +36,10 @@ test("휴대폰 점검: 자동 확인 → 사진 → 결과·안내 → 본사�
   await expect(item("location")).toContainText("정확도 약 18m");
   await expect(item("storage")).toHaveAttribute("data-status", "ok");
   await expect(item("push")).toHaveAttribute("data-status", "skip"); // DEMO에는 알림 없음
+  // 앱을 닫아도 보내기 (D-97): 시연판에는 서비스워커가 없어 건너뜀 — 아이폰 안내 같은 문구도 내지 않는다
+  await expect(item("bgsend")).toHaveAttribute("data-status", "skip");
+  await expect(item("bgsend")).toContainText("건너뜀");
+  await expect(item("bgsend")).not.toContainText("아이폰");
   // 홈 화면 앱으로 열지 않았으므로 안내가 보인다
   await expect(item("home")).toHaveAttribute("data-status", "warn");
   await expect(item("home")).toContainText("홈 화면에 추가");
