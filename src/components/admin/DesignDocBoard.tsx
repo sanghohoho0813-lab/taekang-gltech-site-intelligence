@@ -260,7 +260,7 @@ export function DesignDocBoard() {
         <Sec no="8" title="운영 환경" testId="design-infra">
           <ul className="list-disc space-y-0.5 pl-5 text-[0.86rem]">
             <li>웹 앱 — 설치 없이 휴대폰·PC 브라우저로 사용, 휴대폰 홈 화면에 아이콘 추가 가능</li>
-            <li>서버 Vercel(서울) · DB Supabase Postgres(서울) — 회사 명의 계정으로 운영, 회사가 소스·DB·배포 계정을 소유</li>
+            <li>서버 Vercel(서울) · DB Supabase Postgres(서울) — 소스·DB·배포 계정은 회사 명의·소유</li>
             <li>백업 — DB 자동 백업(요금제에 따라) + 대표의 전체 자료 내려받기 + 분기별 DB 백업</li>
             <li>배포 전·후 자동 점검 — 운영 모드·DB 연결·보안 헤더·로그인 없는 접근 차단·서버 지역</li>
           </ul>
@@ -272,7 +272,7 @@ export function DesignDocBoard() {
         </section>
         <p className="mt-4 border-t border-line pt-2 text-[0.74rem] text-ink-3" data-testid="design-foot">
           {IS_LIVE ? "" : "DEMO · 가상 시연 데이터 — 회사명은 시연값입니다. "}
-          TAEKANG SITE INTELLIGENCE 자동 작성 — 권한표·데이터 표·화면 목록은 현재 시스템 규칙에서 만들었습니다. 금액·계약 조건은 넣지 않습니다.
+          TAEKANG SITE INTELLIGENCE 자동 작성 — 권한표·데이터 표·화면 목록은 현재 시스템 규칙 기준 · 금액·계약 조건 없음.
         </p>
       </article>
     </PageBody>

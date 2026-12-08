@@ -50,20 +50,22 @@ export default function SignupPage() {
     e.preventDefault();
     if (busy) return;
     const local: Record<string, string> = {};
-    if (!f.name.trim()) local.name = "이름을 넣어 주세요.";
     // 서버와 같은 규칙을 보내기 전에 먼저 알려 준다 — 보낸 뒤 첫 오류 하나만 보이던 것 (D-97 점검)
+    // 화면 위에서 아래 순서로 검사한다 (맨 아래 안내에 맨 위 칸이 먼저 나오게)
+    if (!f.name.trim()) local.name = "이름을 넣어 주세요.";
+    if (!f.phone.trim()) local.phone = "휴대폰 번호를 넣어 주세요.";
+    else if (!normalizePhone(f.phone)) local.phone = "휴대폰 번호를 확인해 주세요. (예: 010-1234-5678)";
     if (!f.email.trim()) local.email = "로그인 아이디로 쓸 이메일을 넣어 주세요.";
     else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email.trim())) local.email = "이메일 형식을 확인해 주세요. (예: hong@naver.com)";
     if (f.password.length < 8) local.password = "비밀번호는 8자 이상이어야 합니다.";
     else if (!/[A-Za-z]/.test(f.password) || !/\d/.test(f.password)) local.password = "비밀번호에 영문과 숫자를 함께 넣어 주세요.";
     if (f.password !== f.confirm) local.confirm = "비밀번호가 서로 다릅니다.";
-    if (!f.phone.trim()) local.phone = "휴대폰 번호를 넣어 주세요.";
-    else if (!normalizePhone(f.phone)) local.phone = "휴대폰 번호를 확인해 주세요. (예: 010-1234-5678)";
     if (!f.kind) local.kind = "어떤 일로 쓰시는지 골라 주세요.";
     if (!f.agree) local.agree = "개인정보 수집·이용에 동의해야 신청할 수 있습니다.";
     if (Object.keys(local).length) {
       setErrors(local);
-      setError(Object.values(local)[0]);
+      const msgs = Object.values(local);
+      setError(msgs.length > 1 ? `${msgs[0]} 그 밖에 ${msgs.length - 1}곳도 빨간 글씨를 확인해 주세요.` : msgs[0]);
       return;
     }
     setBusy(true);
