@@ -1071,4 +1071,6 @@ export interface DemoDB {
   scope?: "full" | "field" | "partner";
   /** LIVE 본사: 회원가입 승인 대기 수 · 내가 승인할 수 있는지 (D-90 · 서버가 채움) */
   signup?: { pending: number; canApprove: boolean };
+  /** LIVE 대표 화면: 마지막 전체 자료 백업 시각 (D-96 · 서버가 채움 · 없으면 아직 안 함) */
+  backup?: { lastAt: string | null };
 }

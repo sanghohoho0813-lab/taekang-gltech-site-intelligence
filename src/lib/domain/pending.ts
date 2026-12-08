@@ -11,8 +11,21 @@ import { warrantyStatus, WARRANTY_SOON_DAYS } from "./warranty";
 import { closeStatuses } from "./closeRecord";
 import { coAttentionCount } from "./changeOrders";
 import { moneyIntegrity } from "./integrity";
+import { todayIso } from "./format";
 
-export type PendingKey = "signup" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity";
+/** 전체 자료 백업 알림 간격 (D-96) — 데이터베이스 자동 백업 요금제를 쓰기 전까지는 회사가 직접 받아 둔 파일이 유일한 사본 */
+export const BACKUP_REMIND_DAYS = 7;
+
+/** 대표 처리 대기 ‘전체 자료 백업’ — 실제 자료(현장)가 있고 마지막 백업이 없거나 7일 넘었을 때만 (D-96) */
+export function backupDue(db: Pick<DemoDB, "backup" | "sites">, today: string): { days: number | null } | null {
+  if (!db.backup || !db.sites.length) return null;
+  if (!db.backup.lastAt) return { days: null };
+  const last = todayIso(new Date(db.backup.lastAt));
+  const days = Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${last}T00:00:00Z`)) / 86_400_000);
+  return days >= BACKUP_REMIND_DAYS ? { days } : null;
+}
+
+export type PendingKey = "signup" | "backup" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity";
 export interface PendingItem {
   key: PendingKey;
   label: string;
@@ -40,6 +53,11 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     ...(integrityErr ? [{ key: "integrity" as const, label: "숫자 맞추기 점검 — 화면끼리 다른 숫자 (개발 담당에게 알림)", n: integrityErr, href: "/data#integrity" }] : []),
     // 회원가입 승인 대기 (D-90) — 서버가 승인 담당에게만 숫자를 준다
     ...(db.signup?.canApprove && db.signup.pending ? [{ key: "signup" as const, label: "가입 신청 — 승인 대기", n: db.signup.pending, href: "/admin?tab=members#signups" }] : []),
+    // 전체 자료 백업 (D-96) — 대표 화면에만 (서버가 대표에게만 마지막 백업 시각을 줌)
+    ...(() => {
+      const due = live ? backupDue(db, today) : null;
+      return due ? [{ key: "backup" as const, label: due.days === null ? "전체 자료 백업 — 아직 한 번도 받지 않음" : `전체 자료 백업 — 마지막으로 받은 지 ${due.days}일`, n: 1, href: "/data#backup" }] : [];
+    })(),
     ...closeRows,
     { key: "fix", label: "근태 수정 요청", n: (db.attendanceRequests ?? []).filter((q) => q.status === "pending").length, href: "/orders?tab=fixes" },
     // 엑셀로 옮긴 지난 기록은 이미 확인된 것 (D-71)

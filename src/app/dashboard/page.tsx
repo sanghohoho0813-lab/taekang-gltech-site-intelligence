@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Building2, CircleDollarSign, TrendingUp, Receipt, ShieldAlert, ChevronRight, ClipboardPen, ArrowRight } from "lucide-react";
 import { useDb, useRole } from "@/lib/data/store";
 import { useFinancials, usePortfolio, useSignals, siteHealth, userLabel } from "@/lib/data/hooks";
@@ -15,6 +15,7 @@ import { EasyHome } from "@/components/easy/EasyHome";
 import { TodayReports } from "@/components/domain/TodayReports";
 import { PendingBoard } from "@/components/domain/PendingBoard";
 import { IS_LIVE, BASE_LABEL } from "@/lib/mode";
+import { serverStatus } from "@/lib/browser/push";
 
 export default function DashboardPage() {
   const role = useRole();
@@ -24,6 +25,7 @@ export default function DashboardPage() {
 
 function CeoDashboard() {
   const db = useDb();
+  const role = useRole();
   const fin = useFinancials(db);
   const total = usePortfolio(db);
   const signals = useSignals(db);
@@ -70,7 +72,7 @@ function CeoDashboard() {
       />
       <Freshness />
 
-      {IS_LIVE && db.sites.length === 0 && <GettingStarted userCount={db.users.filter((u) => !u.inactive).length} />}
+      {IS_LIVE && <GettingStarted db={db} role={role} />}
 
       <div className="stagger grid gap-3 @min-[1080px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.6fr)]" data-tour="kpi-strip" data-testid="kpi-strip">
         <ProfitHero
@@ -355,26 +357,55 @@ function CeoDashboard() {
   );
 }
 
-/** LIVE 첫 사용: 현장이 하나도 없을 때 시작 순서 안내 */
-function GettingStarted({ userCount }: { userCount: number }) {
+/**
+ * LIVE 시작하기 (D-96) — 운영을 시작하는 순서를 실제 상태로 보여 준다. 다 끝나면 저절로 사라진다.
+ * 1 회사 휴대폰 알림(D-91) → 2 첫 현장 → 3 직원 가입 받기(D-90·D-91) → 4 시범 운영 준비 점검 → 5 현장 직원 첫 보고
+ */
+function GettingStarted({ db, role }: { db: NonNullable<ReturnType<typeof useDb>>; role: string }) {
+  const [push, setPush] = useState<boolean | null>(null);
+  useEffect(() => {
+    let alive = true;
+    serverStatus()
+      .then((st) => alive && setPush(st.enabled))
+      .catch(() => alive && setPush(null));
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const ceo = role === "ceo";
+  const hasField = db.users.some((u) => u.role === "field" && !u.inactive);
+  const firstReport = db.reports.some((r) => !r.importBatchId);
   const steps = [
-    { n: 1, t: "직원·발주처 계정 추가", d: "현장소장·공무 담당 계정을 만들면 임시 비밀번호가 나옵니다.", href: "/admin?tab=members", done: userCount > 1, cta: "사용자 추가" },
-    { n: 2, t: "첫 현장 등록", d: "원 계약금액·실행예산(5개 항목)·현장 담당을 넣으면 계획 이익률이 계산됩니다. 진행 중인 현장이면 등록 뒤 ‘자료 이관·점검’에서 지난 기성·변경공사·출력을 한 번에 넣으세요.", href: "/admin?tab=sites", done: false, cta: "현장 등록" },
-    { n: 3, t: "시범 운영 준비 점검", d: "현장 위치·담당·직원별 첫 로그인·휴대폰 점검·위치 동의를 한 화면에서 확인하고, 직원 로그인 쪽지를 인쇄합니다.", href: "/launch", done: false, cta: "준비 점검" },
-    { n: 4, t: "현장소장 첫 보고", d: "현장소장이 휴대폰으로 로그인해 작업·추가 비용을 보고하면 이 화면이 바뀝니다.", href: "/admin?tab=settings", done: false, cta: "반영 방식 확인" },
+    {
+      n: 1,
+      t: "회사 휴대폰 알림 켜기",
+      d: ceo ? "한 번 누르면 작업지시·보완 요청·가입 신청·아침 알림이 휴대폰으로 갑니다. 그다음 각자 ‘알림 켜기’." : "대표 권한 계정이 ‘운영 관리 → 운영 설정’에서 한 번 켭니다. 그다음 각자 ‘알림 켜기’.",
+      href: "/admin?tab=settings",
+      done: push === true,
+      wait: push === null,
+      cta: ceo ? "알림 켜기" : "운영 설정",
+      key: "push",
+    },
+    { n: 2, t: "첫 현장 등록", d: "원 계약금액·실행예산·현장 담당을 넣으면 계획 이익률이 계산됩니다. 진행 중이던 현장은 등록 뒤 ‘자료 이관·점검’에서 지난 기성·변경공사를 옮깁니다.", href: "/admin?tab=sites", done: db.sites.length > 0, cta: "현장 등록", key: "site" },
+    { n: 3, t: "직원 가입 받기", d: "‘직원에게 가입 안내 보내기’에서 카톡에 보낼 글·QR·A4 안내문을 만들어 보내고, 들어온 신청을 승인합니다.", href: "/admin?tab=members", done: hasField, cta: "가입 안내 보내기", key: "staff" },
+    { n: 4, t: "시범 운영 준비 점검", d: "현장 위치·담당·직원별 첫 로그인·휴대폰 점검·위치 동의를 한 화면에서 확인합니다.", href: "/launch", done: false, cta: "준비 점검", key: "launch" },
+    { n: 5, t: "현장 직원 첫 보고", d: "현장 직원이 휴대폰으로 출근하고 ‘오늘 보고’를 보내면 이 화면에 숫자가 채워집니다.", href: "/field", done: firstReport, cta: "현장 보고 보기", key: "report" },
   ];
+  const tracked = steps.filter((x) => x.key !== "launch");
+  // 알림 상태를 아직 모르면(불러오는 중·실패) 끝난 것으로 치지 않는다
+  if (tracked.every((x) => x.done)) return null;
   return (
     <Card data-testid="getting-started">
-      <CardHeader title="시작하기 — 4단계" sub="실제 현장 1곳으로 먼저 시작하는 것을 권장합니다" />
-      <ol className="grid gap-3 px-5 pb-5 @min-[700px]:grid-cols-2 @min-[1100px]:grid-cols-4">
-        {steps.map((s) => (
-          <li key={s.n} className={cx("rounded-2xl border p-4", s.done ? "border-ok/30 bg-ok-bg" : "border-line bg-surface-2")}>
-            <p className="text-[0.75rem] font-bold text-theme-ink">{s.done ? "완료" : `${s.n}단계`}</p>
-            <p className="mt-0.5 font-bold">{s.t}</p>
-            <p className="mt-1 text-[0.8rem] text-ink-2">{s.d}</p>
-            <Link href={s.href} className="mt-3 inline-block">
-              <Button size="sm" variant={s.done ? "ghost" : "cta"}>
-                {s.cta}
+      <CardHeader title="시작하기 — 이 순서로 해 주세요" sub="실제 현장 1곳으로 먼저 시작하는 것을 권장합니다 · 끝난 단계는 초록색으로 바뀌고, 다 끝나면 이 안내는 사라집니다" />
+      <ol className="grid gap-3 px-5 pb-5 @min-[700px]:grid-cols-2 @min-[1100px]:grid-cols-5">
+        {steps.map((x) => (
+          <li key={x.n} className={cx("flex flex-col rounded-2xl border p-4", x.done ? "border-ok/30 bg-ok-bg" : "border-line bg-surface-2")} data-testid={`start-${x.key}`} data-done={x.done ? "1" : "0"}>
+            <p className="text-[0.75rem] font-bold text-theme-ink">{x.done ? "완료" : "wait" in x && x.wait ? "확인 중…" : `${x.n}단계`}</p>
+            <p className="mt-0.5 font-bold">{x.t}</p>
+            <p className="mt-1 flex-1 text-[0.8rem] text-ink-2">{x.d}</p>
+            <Link href={x.href} className="mt-3 inline-block">
+              <Button size="sm" variant={x.done ? "ghost" : "cta"}>
+                {x.cta}
               </Button>
             </Link>
           </li>

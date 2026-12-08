@@ -10,7 +10,8 @@ import { CommandError } from "@/lib/data/commands";
 import { CSV_ENCODING_HINT, IMPORT_SPECS, importTemplate, importTemplateXlsx, planImport, type ImportKind, type ProgressRow } from "@/lib/domain/importers";
 import { tsvToCsv } from "@/lib/domain/csv";
 import { readinessAll, type ReadyFix, type ReadyItem, type ReadyStatus } from "@/lib/domain/readiness";
-import { fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
+import { backupDue } from "@/lib/domain/pending";
 import { uid } from "@/lib/domain/ids";
 import { XLSX_MIME, downloadBytes, downloadCsv } from "@/lib/browser/download";
 import { readImportFile } from "@/lib/browser/readSheet";
@@ -480,7 +481,17 @@ function BackupCard() {
   };
   return (
     <Card id="backup" className="scroll-mt-24" data-testid="backup-card">
-      <CardHeader title="전체 자료 백업" sub="회사 자료는 태강지엘텍 소유입니다 — 월 1회 내려받아 회사 PC·클라우드에 보관하세요 (대표만)" />
+      <CardHeader
+        title="전체 자료 백업"
+        sub="회사 자료는 태강지엘텍 소유입니다 — 주 1회 내려받아 회사 PC·클라우드에 보관하세요 (대표만 · 데이터베이스 자동 백업 요금제를 쓰기 전에는 이 파일이 유일한 사본)"
+        right={
+          IS_LIVE && db.backup ? (
+            <span className={cx("rounded-full px-2.5 py-1 text-[0.78rem] font-bold", backupDue(db, todayIso()) ? "bg-warn-bg text-warn" : "bg-ok-bg text-ok")} data-testid="backup-last">
+              {db.backup.lastAt ? `마지막으로 받은 날 ${fmtDate(todayIso(new Date(db.backup.lastAt)))}` : "아직 받은 적 없음"}
+            </span>
+          ) : undefined
+        }
+      />
       <div className="flex flex-wrap items-center gap-3 px-5 pb-5">
         {IS_LIVE ? (
           <a href="/api/export" download className="press inline-flex h-10 items-center gap-2 rounded-xl bg-solid px-4 text-[0.9rem] font-bold text-white" data-testid="backup-download">

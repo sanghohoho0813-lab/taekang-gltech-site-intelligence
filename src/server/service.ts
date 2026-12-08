@@ -49,10 +49,19 @@ export async function getView(m: Member): Promise<{ rev: number; db: DemoDB }> {
     const [c] = await db.query<{ n: number }>(`select count(*)::int as n from members where company_id = $1 and signup_status = 'pending'`, [m.companyId]);
     view.signup = { pending: Number(c?.n ?? 0), canApprove: true };
   } else if (m.role === "manager") view.signup = { pending: 0, canApprove: false };
+  // 마지막 전체 백업 시각 (D-96) — 백업은 대표만 받으므로 대표 화면에만 (처리 대기 ‘백업할 때’)
+  if (m.role === "ceo") {
+    const [b] = await db.query<{ at: string | null }>(`select data->>'at' as at from records where company_id = $1 and collection = $2 and id = $3`, [m.companyId, META_COLLECTION, LAST_BACKUP_ID]);
+    view.backup = { lastAt: b?.at ?? null };
+  }
   return { rev: loaded.rev, db: view };
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** 서버 전용 기록 (D-96) — COLLECTIONS에 없어 화면 데이터·백업·복원에 들어가지 않는다 */
+const META_COLLECTION = "serverMeta";
+const LAST_BACKUP_ID = "lastBackup";
 
 /**
  * 활동 이력 조회 (대표·관리자) — 화면 데이터에는 최근 300건만 실리므로, 오래된 이력은 DB에서 조건으로 찾는다.
@@ -130,6 +139,17 @@ export async function exportCompany(m: Member): Promise<{ filename: string; body
     1,
   );
   const stamp = exportedAt.slice(0, 10).replace(/-/g, "");
+  // 마지막 백업 시각 (D-96) — 서버 전용 칸(serverMeta · 화면 데이터·백업에 안 나감)에 두고 활동 이력에도 남긴다.
+  // 화면이 ‘백업 알림’을 바로 지우도록 rev를 올린다 (같은 rev면 화면이 새 자료를 받지 않음)
+  await db.transaction(async (tx) => {
+    await tx.query(
+      `insert into records (company_id, collection, id, site_id, data) values ($1, $2, $3, null, $4::jsonb)
+       on conflict (company_id, collection, id) do update set data = excluded.data, updated_at = now()`,
+      [m.companyId, META_COLLECTION, LAST_BACKUP_ID, JSON.stringify({ at: exportedAt, by: m.id })],
+    );
+    await appendActivity(tx, m.companyId, m.id, "전체 자료 백업을 내려받았습니다", "/data#backup", "backup");
+    await bumpRev(tx, m.companyId);
+  });
   return { filename: `taekang_backup_${stamp}.json`, body };
 }
 
@@ -543,8 +563,8 @@ async function bumpRev(tx: Tx, companyId: string) {
 }
 
 /** 사용자 관리(명령 밖) 변경을 활동 이력에 남긴다 — 누가 비밀번호를 초기화·로그아웃시켰는지 (D-48) */
-async function appendActivity(tx: Tx, companyId: string, by: string, summary: string, link = "/admin?tab=members") {
-  const log = { id: uid("log"), at: new Date().toISOString(), by, type: "member", summary, link };
+async function appendActivity(tx: Tx, companyId: string, by: string, summary: string, link = "/admin?tab=members", type = "member") {
+  const log = { id: uid("log"), at: new Date().toISOString(), by, type, summary, link };
   await tx.query(`insert into records (company_id, collection, id, site_id, data) values ($1, 'activityLogs', $2, null, $3::jsonb)`, [companyId, log.id, JSON.stringify(log)]);
 }
 

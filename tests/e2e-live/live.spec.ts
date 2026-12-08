@@ -79,6 +79,11 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.getByTestId("setup-submit").click();
     await expect(page).toHaveURL(/\/dashboard/);
     await expect(page.getByTestId("getting-started")).toBeVisible();
+    // 시작하기 (D-96): 이 시험 서버는 알림 키가 있어 1단계 완료 · 현장은 아직
+    await expect(page.getByTestId("start-push")).toHaveAttribute("data-done", "1");
+    await expect(page.getByTestId("start-site")).toHaveAttribute("data-done", "0");
+    await expect(page.getByTestId("start-staff")).toHaveAttribute("data-done", "0");
+    await expect(page.getByTestId("start-report")).toHaveAttribute("data-done", "0");
     await expect(page.getByTestId("demo-bar")).toHaveCount(0);
     await expect(page.getByTestId("sample-data-banner")).toHaveCount(0);
     await expect(page.getByText("DEMO · 가상 시연 데이터")).toHaveCount(0);
@@ -247,6 +252,10 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
 
   test("공무 승인(금액 확정) 전에는 손익 불변, 승인 후 반영", async ({ browser }) => {
     const page = await login(browser, CEO.email, CEO.password);
+    // 시작하기 (D-96): 알림·현장·직원·현장 직원 첫 보고가 모두 끝나면 안내가 사라진다
+    await page.goto("/dashboard");
+    await expect(page.getByTestId("kpi-profit")).toBeVisible();
+    await expect(page.getByTestId("getting-started")).toHaveCount(0);
     await page.goto(`/sites/${siteId}`);
     await expect(page.getByTestId("m-eac")).toContainText("6.8억 원");
     await page.goto("/admin?tab=review");
@@ -329,9 +338,19 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(batch).toHaveAttribute("data-undone", "1");
     await page.goto("/finance");
     await expect(page.locator("main")).not.toContainText(/물류센터 1차/);
+    // 백업 알림 (D-96): 실제 자료(현장)가 있는데 한 번도 백업하지 않았으면 대표 처리 대기에
+    await page.goto("/dashboard");
+    await expect(page.getByTestId("pending-backup")).toContainText("아직 한 번도 받지 않음");
     // 전체 자료 백업: 대표만, 비밀번호·QR 비밀값 없음
     const exp = await page.request.get("/api/export");
     expect(exp.status()).toBe(200);
+    // 받으면 알림이 사라지고 백업 카드에 받은 날 (화면이 새 자료를 받도록 rev가 오른다)
+    await expect(page.getByTestId("pending-backup")).toHaveCount(0, { timeout: 20_000 });
+    await page.goto("/data#backup");
+    await expect(page.getByTestId("backup-last")).toContainText("마지막으로 받은 날");
+    const st = await (await page.request.get("/api/state")).json();
+    expect((st.db.activityLogs as { summary: string; type: string }[]).some((l) => l.type === "backup" && l.summary.includes("전체 자료 백업을 내려받았습니다"))).toBe(true);
+    expect(JSON.stringify(st.db)).not.toContain("serverMeta");
     // 압축 백업 (D-86) — Vercel 응답 한도 4.5MB를 1년치 원문이 넘기 때문
     expect(exp.headers()["content-disposition"]).toMatch(/attachment; filename="taekang_backup_\d{8}\.json\.gz"/);
     expect(exp.headers()["content-type"]).toBe("application/gzip");
