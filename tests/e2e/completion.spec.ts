@@ -1,5 +1,5 @@
 /** D-72: 아침 알림 미리보기·켜고 끄기 · 준공 보고서(발주처 제출용) — 준공 전 ‘중간 정리’ → 준공일 넣으면 ‘준공 보고서’ · 본사만 */
-import { test, expect, type Page } from "./demoTest";
+import { test, expect, DEMO_NOW, type Page } from "./demoTest";
 
 const PREFS = "tk-site-intel:prefs:v1";
 const DB = "tk-site-intel:db:v1";
@@ -16,7 +16,8 @@ async function freshStart(page: Page, role = "ceo") {
   );
 }
 const asRole = (page: Page, role: string) => page.evaluate(([pk, r]) => localStorage.setItem(pk, JSON.stringify({ ...JSON.parse(localStorage.getItem(pk)!), role: r })), [PREFS, role] as const);
-const kstDaysAgo = (n: number) => new Date(Date.now() + 9 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
+// 브라우저 시계(DEMO_NOW)와 같은 기준으로 — 실제 오늘 날짜로 세면 날이 지나며 시험 결과가 바뀐다 (D-94)
+const kstDaysAgo = (n: number) => new Date(DEMO_NOW.getTime() + 9 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
 
 test("아침 알림: 설정에서 오늘 보낼 내용 미리보기(본사·현장) · 끄고 켜기", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });

@@ -1,5 +1,5 @@
 /** D-70: 하자보증 기간 — 현장 상세에서 넣기 → 만료 임박이면 처리 대기·하자보수 현황·발주처 포털에 표시 */
-import { test, expect, type Page } from "./demoTest";
+import { test, expect, DEMO_NOW, type Page } from "./demoTest";
 
 const PREFS = "tk-site-intel:prefs:v1";
 const DB = "tk-site-intel:db:v1";
@@ -16,7 +16,8 @@ async function freshStart(page: Page, prefs: Record<string, unknown> = {}) {
   );
 }
 const asRole = (page: Page, role: string) => page.evaluate(([pk, r]) => localStorage.setItem(pk, JSON.stringify({ ...JSON.parse(localStorage.getItem(pk)!), role: r })), [PREFS, role] as const);
-const kstDaysAgo = (n: number) => new Date(Date.now() + 9 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
+// 브라우저 시계(DEMO_NOW)와 같은 기준으로 — 실제 오늘 날짜로 세면 날이 지나며 시험 결과가 바뀐다 (D-94)
+const kstDaysAgo = (n: number) => new Date(DEMO_NOW.getTime() + 9 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);
 
 test("하자보증: 준공 전(시연 24개월) → 준공일·5개월 넣어 만료 임박 → 처리 대기·하자보수 현황·발주처 포털", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
