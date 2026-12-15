@@ -21,6 +21,7 @@ import { useFrameCommand } from "@/components/device/frameCommands";
 import { CostEntryList } from "@/components/domain/CostEntryList";
 import { MaterialTab } from "@/components/admin/MaterialTab";
 import { WarrantyCard } from "@/components/admin/WarrantyCard";
+import { SitePayrollCard } from "@/components/admin/SitePayrollCard";
 import { SharesCard } from "@/components/admin/ShareLinks";
 import { IntakeCard } from "@/components/admin/IntakeLinks";
 import { intakeVia } from "@/lib/domain/intake";
@@ -529,6 +530,8 @@ function CostTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: Site
           <p className="px-5 py-2.5 text-[0.72rem] text-ink-3">표 단위: 만 원 · 부가세 별도{IS_LIVE ? "" : " · DEMO"}</p>
         </Card>
       )}
+      {/* 노무비 명세서 달별 실제 지급 (D-99) — 연결한 명세서가 있을 때만 */}
+      {canSeeMoney && <SitePayrollCard db={db} site={site} />}
       <Card>
         <CardHeader title="원가 이벤트" sub={`현장 보고·PC·엑셀로 입력된 원가 · 시스템 시작 전 발생원가 ${seedCount}건은 따로 집계`} />
         <div className="px-5 pb-3">

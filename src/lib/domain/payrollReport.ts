@@ -220,6 +220,40 @@ export function statementReport(db: DemoDB, st: LaborStatement): StatementReport
   return { st, prev, sites, avgRate, dayRate, weekendManDays, sundayManDays, applied, jobs, rates, insights, trend };
 }
 
+/** 한 현장의 달별 실제 노무비 (D-99 · 현장 상세 ‘원가’) — 쓰는 명세서 중 이 현장에 연결한 것만, 최신 달부터 */
+export interface SiteStatementRow {
+  month: string;
+  people: number;
+  manDays: number;
+  gross: number;
+  avgRate: number;
+  weekendManDays: number;
+  /** 원가에 반영했는지 · 그때 더한 금액 · 이미 더 들어와 있던 금액 */
+  applied: boolean;
+  added: number;
+  over: number;
+}
+export interface SiteStatementHistory {
+  rows: SiteStatementRow[];
+  gross: number;
+  manDays: number;
+  /** 노무 실행예산 · 지금까지 들어온 노무비 (명세서로 넣은 것 포함) */
+  laborBudget: number;
+  laborToDate: number;
+}
+
+export function siteStatementHistory(db: Pick<DemoDB, "laborStatements" | "budgets" | "costEntries">, siteId: string): SiteStatementHistory {
+  const rows: SiteStatementRow[] = [];
+  for (const st of activeStatements(db)) {
+    const s = st.sites.find((x) => x.siteId === siteId);
+    if (!s) continue;
+    rows.push({ month: st.month, people: s.people, manDays: s.manDays, gross: s.gross, avgRate: s.manDays > 0 ? Math.round(s.gross / s.manDays) : 0, weekendManDays: s.weekendManDays, applied: !!s.applied, added: s.applied?.added ?? 0, over: s.applied?.over ?? 0 });
+  }
+  const laborBudget = db.budgets.find((b) => b.siteId === siteId && b.category === "labor")?.amount ?? 0;
+  const laborToDate = db.costEntries.filter((e) => e.siteId === siteId && e.category === "labor" && e.status === "active").reduce((a, e) => a + e.amount, 0);
+  return { rows, gross: rows.reduce((a, r) => a + r.gross, 0), manDays: Math.round(rows.reduce((a, r) => a + r.manDays, 0) * 10) / 10, laborBudget, laborToDate };
+}
+
 /** 그 달 d일이 주말인지 (토·일) */
 export const isWeekend = (month: string, d: number) => {
   const w = weekdayOf(month, d);

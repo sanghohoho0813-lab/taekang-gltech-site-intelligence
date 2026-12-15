@@ -1822,6 +1822,15 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     // 월 마감 화면 — 그 달 노무는 ‘명세서 기준’
     await page.goto(`/close?month=${month}`);
     await expect(page.locator(`[data-testid="close-labor-row"][data-site="${siteId}"]`).getByTestId("close-statement")).toContainText("명세서 기준");
+    // 대시보드 ‘실제 노무비’ 카드 · 현장 상세 ‘원가’ 달별 실제 지급 (D-99) — 본사 시트는 현장에 넣지 않음
+    await page.goto("/dashboard");
+    const dash = page.getByTestId("dash-payroll");
+    await expect(dash).toHaveAttribute("data-month", month);
+    await expect(dash.getByTestId("dash-payroll-site")).toHaveCount(1);
+    await expect(dash).toContainText("현장 밖(본사 등) 18만 원");
+    await expect(dash.getByTestId("dash-payroll-due")).toHaveCount(0);
+    await page.goto(`/sites/${siteId}?tab=cost`);
+    await expect(page.locator(`[data-testid="site-payroll-row"][data-month="${month}"]`)).toContainText("130만 원");
     // 현장소장·발주처: 명령 403 · 데이터에 없음 · 화면 없음
     const members = (await (await page.request.get("/api/admin/members")).json()).members as { id: string; email: string; active: boolean }[];
     const park = members.find((x) => x.email === FIELD.email)!;
@@ -1845,6 +1854,10 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     db = (await (await page.request.get("/api/state")).json()).db;
     expect(db.laborStatements[0].undoneAt).toBeTruthy();
     expect(db.costEntries.find((e: { id: string }) => e.id === st.entryIds[0]).status).toBe("voided");
+    // 취소하면 대시보드 카드도 사라진다
+    await page.goto("/dashboard");
+    await expect(page.locator("main h1").first()).toBeVisible();
+    await expect(page.getByTestId("dash-payroll")).toHaveCount(0);
   });
 
   test("PC 화면 상단 띠가 본문을 덮지 않음 (D-92 긴급): 운영판에는 시연 조작 바가 없으므로 띠·메뉴가 맨 위에 붙고, 본문은 띠 아래에서 시작 · 첫 버튼을 누를 수 있음", async ({ browser }) => {

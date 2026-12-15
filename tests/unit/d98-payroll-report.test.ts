@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { createSeed } from "@/lib/data/seed";
 import { importLaborStatement, removeLaborStatement } from "@/lib/data/payrollCommands";
 import { parsePayroll, readPayrollFile, SAMPLE_NAMES, suggestSite, summarizePayroll } from "@/lib/domain/payroll";
-import { activeStatement, rememberedSiteCodes } from "@/lib/domain/payrollApply";
-import { crossCheck, statementCsvRows, statementReport } from "@/lib/domain/payrollReport";
+import { activeStatement, rememberedSiteCodes, statementDue } from "@/lib/domain/payrollApply";
+import { crossCheck, siteStatementHistory, statementCsvRows, statementReport } from "@/lib/domain/payrollReport";
+import { pendingItems } from "@/lib/domain/pending";
 import { demoSampleSheets, demoSampleXml, nextSampleMonth } from "@/lib/domain/payrollSample";
 import { monthClose } from "@/lib/domain/monthClose";
 import type { DemoDB, LaborStatementDraft } from "@/lib/domain/types";
@@ -151,5 +152,43 @@ describe("D-98 월 마감 연결", () => {
     expect(a!.statement).toMatchObject({ gross: cover.gross, diff: 0 });
     expect(a!.compareFrom).toBe("2026-10-01");
     expect(a!.canSettle).toBe(false);
+  });
+});
+
+describe("D-99 대시보드·현장 상세·처리 대기", () => {
+  it("올릴 차례인 달 — 명세서를 쓰기 시작한 뒤 끝난 지난 달 명세서가 없을 때만 · 처리 대기에 본사만", async () => {
+    const db = createSeed(NOW);
+    // 한 번도 안 쓴 회사: 묻지 않음
+    expect(statementDue(db, "2026-12-02")).toBeNull();
+    expect(pendingItems(db, "2026-12-02", true, "ceo").some((i) => i.key === "payroll")).toBe(false);
+    const r = importLaborStatement(db, { statement: await demoDraft(db, "2026-10"), idempotencyKey: "idem-d99-0001" }, ctx("u-manager"));
+    // 10월을 올린 11월: 지난 달(10월)이 있으므로 없음
+    expect(statementDue(r.db, TODAY)).toBeNull();
+    // 12월이 되면 11월 차례
+    expect(statementDue(r.db, "2026-12-02")).toBe("2026-11");
+    const it = pendingItems(r.db, "2026-12-02", true, "manager").find((i) => i.key === "payroll");
+    expect(it).toMatchObject({ n: 1, href: "/payroll?month=2026-11", label: "11월 노무비 명세서 — 세무사 사무실에서 받으면 올리기" });
+    expect(pendingItems(r.db, "2026-12-02", true, "field").some((i) => i.key === "payroll")).toBe(false);
+    // 1월에는 지난해 12월
+    expect(statementDue(r.db, "2027-01-05")).toBe("2026-12");
+    // 취소하면 다시 ‘안 쓴 회사’
+    const u = removeLaborStatement(r.db, { statementId: activeStatement(r.db, "2026-10")!.id }, ctx("u-manager"));
+    expect(statementDue(u.db, "2026-12-02")).toBeNull();
+  });
+
+  it("현장 상세 — 그 현장에 연결한 명세서만 달별로 · 합계 · 노무 예산 진행", async () => {
+    const db = createSeed(NOW);
+    expect(siteStatementHistory(db, "site-b").rows).toEqual([]);
+    const r1 = importLaborStatement(db, { statement: await demoDraft(db, "2026-09"), idempotencyKey: "idem-d99-0002" }, ctx("u-manager"));
+    const r2 = importLaborStatement(r1.db, { statement: await demoDraft(r1.db, "2026-10"), idempotencyKey: "idem-d99-0003" }, ctx("u-manager"));
+    const h = siteStatementHistory(r2.db, "site-b");
+    expect(h.rows.map((x) => x.month)).toEqual(["2026-10", "2026-09"]);
+    const oct = activeStatement(r2.db, "2026-10")!.sites.find((x) => x.siteId === "site-b")!;
+    expect(h.rows[0]).toMatchObject({ gross: oct.gross, manDays: oct.manDays, people: oct.people, applied: true, added: oct.applied!.added, avgRate: Math.round(oct.gross / oct.manDays) });
+    expect(h.gross).toBe(h.rows[0].gross + h.rows[1].gross);
+    expect(h.laborToDate).toBe(r2.db.costEntries.filter((e) => e.siteId === "site-b" && e.category === "labor" && e.status === "active").reduce((a, e) => a + e.amount, 0));
+    expect(h.laborBudget).toBe(r2.db.budgets.find((b) => b.siteId === "site-b" && b.category === "labor")!.amount);
+    // 연결하지 않은 현장 밖(본사 시트)은 어느 현장에도 안 나옴
+    expect(siteStatementHistory(r2.db, "site-x").rows).toEqual([]);
   });
 });

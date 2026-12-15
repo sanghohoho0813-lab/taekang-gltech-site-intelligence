@@ -14,6 +14,7 @@ import { CATEGORY_LABEL, RULE_LABEL } from "@/lib/domain/labels";
 import { EasyHome } from "@/components/easy/EasyHome";
 import { TodayReports } from "@/components/domain/TodayReports";
 import { PendingBoard } from "@/components/domain/PendingBoard";
+import { PayrollDashCard } from "@/components/admin/PayrollDashCard";
 import { IS_LIVE, BASE_LABEL } from "@/lib/mode";
 import { serverStatus } from "@/lib/browser/push";
 
@@ -230,6 +231,8 @@ function CeoDashboard() {
 
       <PendingBoard db={db} />
       <TodayReports db={db} />
+      {/* 실제 노무비 (D-99) — 노무비 명세서를 올린 회사에만 보인다 */}
+      <PayrollDashCard db={db} />
 
       <div className="grid gap-5 @min-[760px]:grid-cols-2 @min-[1080px]:grid-cols-3">
         <Card>

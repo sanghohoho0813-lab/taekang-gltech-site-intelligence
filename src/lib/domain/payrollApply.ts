@@ -25,6 +25,17 @@ export function activeStatements(db: Pick<DemoDB, "laborStatements">): LaborStat
   return (db.laborStatements ?? []).filter((s) => !s.undoneAt && !s.replacedAt).sort((a, b) => b.month.localeCompare(a.month));
 }
 
+/**
+ * 올릴 차례인 명세서 달 (D-99) — 명세서를 한 번이라도 쓴 회사에서, 끝난 지난 달 명세서가 아직 없으면 그 달.
+ * 처음 올린 달보다 앞선 달은 묻지 않는다 (앱을 쓰기 전 달까지 채우라고 하지 않게). 대시보드·처리 대기가 같은 계산을 쓴다.
+ */
+export function statementDue(db: Pick<DemoDB, "laborStatements">, today: string): string | null {
+  const [y, m] = today.slice(0, 7).split("-").map(Number);
+  const prev = m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
+  const first = activeStatements(db).map((x) => x.month).sort()[0];
+  return first && prev >= first && !activeStatement(db, prev) ? prev : null;
+}
+
 /** 그 현장·그 달을 덮는 명세서 현장 (없으면 undefined) */
 export function statementSiteFor(db: Pick<DemoDB, "laborStatements">, siteId: string, month: string): { statement: LaborStatement; site: LaborStatementSite } | undefined {
   const st = activeStatement(db, month);

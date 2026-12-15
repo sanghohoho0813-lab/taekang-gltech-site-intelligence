@@ -12,6 +12,7 @@ import { closeStatuses } from "./closeRecord";
 import { coAttentionCount } from "./changeOrders";
 import { moneyIntegrity } from "./integrity";
 import { todayIso } from "./format";
+import { statementDue } from "./payrollApply";
 
 /** 전체 자료 백업 알림 간격 (D-96) — 데이터베이스 자동 백업 요금제를 쓰기 전까지는 회사가 직접 받아 둔 파일이 유일한 사본 */
 export const BACKUP_REMIND_DAYS = 7;
@@ -25,7 +26,7 @@ export function backupDue(db: Pick<DemoDB, "backup" | "sites">, today: string): 
   return days >= BACKUP_REMIND_DAYS ? { days } : null;
 }
 
-export type PendingKey = "signup" | "backup" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity";
+export type PendingKey = "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity";
 export interface PendingItem {
   key: PendingKey;
   label: string;
@@ -59,6 +60,11 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
       return due ? [{ key: "backup" as const, label: due.days === null ? "전체 자료 백업 — 아직 한 번도 받지 않음" : `전체 자료 백업 — 마지막으로 받은 지 ${due.days}일`, n: 1, href: "/data#backup" }] : [];
     })(),
     ...closeRows,
+    // 노무비 명세서 (D-99) — 명세서를 쓰기 시작한 회사에서 지난 달 명세서가 아직 없으면 (본사만 · 서버가 현장 직원에게는 명세서를 주지 않음)
+    ...(() => {
+      const due = role === "field" ? null : statementDue(db, today);
+      return due ? [{ key: "payroll" as const, label: `${Number(due.slice(5))}월 노무비 명세서 — 세무사 사무실에서 받으면 올리기`, n: 1, href: `/payroll?month=${due}` }] : [];
+    })(),
     { key: "fix", label: "근태 수정 요청", n: (db.attendanceRequests ?? []).filter((q) => q.status === "pending").length, href: "/orders?tab=fixes" },
     // 엑셀로 옮긴 지난 기록은 이미 확인된 것 (D-71)
     { key: "report", label: "확인 안 한 현장 보고", n: db.reports.filter((r) => r.status !== "voided" && !r.review && !r.importBatchId).length, href: "/orders?tab=reports" },

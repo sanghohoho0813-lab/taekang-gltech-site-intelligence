@@ -20,6 +20,10 @@ async function freshStart(page: Page, role = "manager") {
 test("D-98 가상 명세서 올리기 → 검산 10/10 · 개인정보 안 보냄 · 현장 자동 연결 → 원가 맞춤 → 보고서·날짜 대조 → 월 마감 → 취소", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await freshStart(page);
+  // 명세서를 올리기 전에는 대시보드에 노무비 카드가 없다 (기존 대시보드 그대로 · D-99)
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("kpi-strip")).toBeVisible();
+  await expect(page.getByTestId("dash-payroll")).toHaveCount(0);
   await page.goto("/payroll");
   await expect(page.getByTestId("payroll-intro")).toBeVisible();
   await page.getByTestId("payroll-try-sample").click();
@@ -72,6 +76,29 @@ test("D-98 가상 명세서 올리기 → 검산 10/10 · 개인정보 안 보�
   const closeB = page.locator('[data-testid="close-labor-row"][data-site="site-b"]');
   await expect(closeB.getByTestId("close-statement")).toContainText("명세서 기준");
 
+  // 대시보드: 10월 실제 노무비 카드 (D-99) — 현장 3곳 · B현장은 작업 인원 알림과 다른 날 2일 · 지난 달 명세서가 있으므로 ‘아직’ 줄 없음
+  await page.goto("/dashboard");
+  const dash = page.getByTestId("dash-payroll");
+  await expect(dash).toHaveAttribute("data-month", "2026-10");
+  await expect(dash.getByTestId("dash-payroll-site")).toHaveCount(3);
+  const dashB = dash.locator('[data-testid="dash-payroll-site"][data-site="site-b"]');
+  await expect(dashB).toContainText("작업 인원 알림과 다른 날 2일");
+  await expect(dash.getByTestId("dash-payroll-due")).toHaveCount(0);
+  await expect(dash.getByTestId("dash-payroll-added")).toContainText("원가에 있었음");
+  // 현장을 누르면 현장 상세 ‘원가’ — 달별 실제 지급
+  await dashB.click();
+  await expect(page).toHaveURL(/\/sites\/site-b\?tab=cost/);
+  await expect(page.locator('[data-testid="site-payroll-row"][data-month="2026-10"]')).toContainText("2026년 10월");
+  await expect(page.getByTestId("site-payroll-budget")).toContainText("노무 실행예산");
+  // 휴대폰 폭에서도 가로 넘침 없음
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByTestId("site-payroll")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("dash-payroll")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+  await page.setViewportSize({ width: 1440, height: 900 });
+
   // 같은 달 다시 올리기 → ‘새 명세서로 바꾸기’
   await page.goto("/payroll");
   await page.getByTestId("payroll-try-sample-more").click(); // 9월
@@ -88,6 +115,13 @@ test("D-98 가상 명세서 올리기 → 검산 10/10 · 개인정보 안 보�
   await expect(page.locator('[data-testid="payroll-history-row"][data-state="undone"]')).toHaveCount(1);
   await page.goto("/close");
   await expect(page.locator('[data-testid="close-labor-row"][data-site="site-b"]').getByTestId("close-statement")).toHaveCount(0);
+  // 취소하면 대시보드 카드·현장 상세 표도 사라진다
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("kpi-strip")).toBeVisible();
+  await expect(page.getByTestId("dash-payroll")).toHaveCount(0);
+  await page.goto("/sites/site-b?tab=cost");
+  await expect(page.getByTestId("cost-table")).toBeVisible();
+  await expect(page.getByTestId("site-payroll")).toHaveCount(0);
 });
 
 test("D-98 파일 올리기: 세무사 명세서 모양 파일은 읽고, 다른 파일은 알기 쉬운 말로 거절 · 끝나지 않은 달은 올릴 수 없음 · 휴대폰 폭", async ({ page }) => {
