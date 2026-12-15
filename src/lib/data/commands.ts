@@ -390,7 +390,10 @@ export function submitFieldReport(db0: DemoDB, input: FieldReportInput, ctx: Ctx
     log(db, ctx, "progress", `${site.shortName} 공정률 ${site.progressPct}% → ${Math.round(input.progressPct)}% (현장보고)`, input.siteId, `/sites/${input.siteId}`);
     site.progressPct = Math.round(input.progressPct);
   }
-  if (site.progressPct !== progressFrom) report.progress = { from: progressFrom, to: site.progressPct };
+  if (site.progressPct !== progressFrom) {
+    report.progress = { from: progressFrom, to: site.progressPct };
+    site.progressAt = nowIso(ctx);
+  }
   // 100%가 된 단계의 완료일 = 보고 날짜 (D-72)
   if (stageChanges.length) syncStageDone(site, report.reportDate);
   const after = siteFinancials(db, input.siteId);

@@ -1831,6 +1831,8 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(dash.getByTestId("dash-payroll-due")).toHaveCount(0);
     await page.goto(`/sites/${siteId}?tab=cost`);
     await expect(page.locator(`[data-testid="site-payroll-row"][data-month="${month}"]`)).toContainText("130만 원");
+    // 노무비 속도 (D-100) — 실제 서버 데이터로도 카드가 뜬다 (단계는 이 현장 공정률에 따라 다름)
+    await expect(page.getByTestId("site-pace")).toHaveAttribute("data-level", /^(over|under|ok|stale|na)$/);
     // 현장소장·발주처: 명령 403 · 데이터에 없음 · 화면 없음
     const members = (await (await page.request.get("/api/admin/members")).json()).members as { id: string; email: string; active: boolean }[];
     const park = members.find((x) => x.email === FIELD.email)!;

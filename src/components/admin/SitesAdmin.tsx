@@ -335,7 +335,8 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
  * 잔여예상원가 재추정. closeout이면 ‘준공 원가 마감’ (D-79 월 마감) — 새 잔여예상을 0으로 채워 열고,
  * 실행예산이 있는데 원가가 하나도 안 들어온 항목·공무 확인 대기 원가를 먼저 보여 준다 (0으로 닫으면 그 비용이 없던 것이 되므로)
  */
-export function ForecastModal({ db, site, onClose, closeout = false }: { db: DemoDB; site: Site; onClose: () => void; closeout?: boolean }) {
+/** suggest — 다른 화면이 미리 채우는 값 (D-100 노무비 속도: 노무 잔여예상 · 사유). 저장은 사람이 확인하고 누른다 */
+export function ForecastModal({ db, site, onClose, closeout = false, suggest }: { db: DemoDB; site: Site; onClose: () => void; closeout?: boolean; suggest?: { category: CostCategory; remaining: number; note: string; why: string } }) {
   const toast = useToast();
   const f = siteFinancials(db, site.id);
   // 마감: 원가가 들어온 항목은 0으로, 실행예산은 있는데 원가가 하나도 없는 항목은 지금 잔여예상 그대로 연다 —
@@ -343,14 +344,14 @@ export function ForecastModal({ db, site, onClose, closeout = false }: { db: Dem
   const empty = f.categories.filter((c) => c.budget > 0 && c.incurred === 0);
   // 이미 한 번 마감했으면(청구서 대기 금액을 남긴 경우) 지금 값 그대로 연다 — 다시 누르면 남겨 둔 금액이 0으로 지워지던 문제 (D-79 공무 점검)
   const closedBefore = (db.forecastChanges ?? []).some((c) => c.siteId === site.id && c.closeout);
-  const [vals, setVals] = useState<Record<CostCategory, string>>(() => Object.fromEntries(f.categories.map((c) => [c.category, closeout && !closedBefore && !(c.budget > 0 && c.incurred === 0) ? "0" : wonText(c.remaining)])) as Record<CostCategory, string>);
+  const [vals, setVals] = useState<Record<CostCategory, string>>(() => Object.fromEntries(f.categories.map((c) => [c.category, !closeout && suggest?.category === c.category ? wonText(suggest.remaining) : closeout && !closedBefore && !(c.budget > 0 && c.incurred === 0) ? "0" : wonText(c.remaining)])) as Record<CostCategory, string>);
   // 직원 출퇴근은 있는데 노무비가 0원 (출력 기록이 없어 노무 표에도 안 뜨는 현장 · D-79 공무 점검: 판교 김도윤 오후 11일)
   const staffAtt = (db.attendance ?? []).filter((a) => a.siteId === site.id);
   const staffDays = new Set(staffAtt.map((a) => `${a.userId}|${a.workDate}`)).size;
   const staffHours = staffAtt.reduce((a, r) => a + (r.outAt ? Math.max(0, Date.parse(r.outAt) - Date.parse(r.inAt)) : 0), 0) / 3_600_000;
   const laborIncurred = f.categories.find((c) => c.category === "labor")?.incurred ?? 0;
   const pendingCosts = db.costEntries.filter((e) => e.siteId === site.id && e.status === "pending");
-  const [note, setNote] = useState("");
+  const [note, setNote] = useState(!closeout && suggest ? suggest.note : "");
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const nums = Object.fromEntries(COST_CATEGORIES.map((c) => [c, Number.isFinite(toWon(vals[c])) ? toWon(vals[c]) : 0])) as Record<CostCategory, number>;
@@ -398,6 +399,13 @@ export function ForecastModal({ db, site, onClose, closeout = false }: { db: Dem
       }
     >
       <div className="space-y-4">
+        {!closeout && suggest && (
+          <div data-testid="forecast-suggest">
+            <Notice tone="info" title={`${CATEGORY_LABEL[suggest.category]} 잔여예상을 ${fmtMan(suggest.remaining)}으로 미리 넣었습니다`}>
+              {suggest.why} 현장 상황(남은 공정의 노무 강도·외주 전환 등)에 맞게 고친 뒤 저장하세요. 저장하기 전에는 아무것도 바뀌지 않습니다.
+            </Notice>
+          </div>
+        )}
         {closeout && (empty.length > 0 || pendingCosts.length > 0 || (staffDays > 0 && laborIncurred === 0)) && (
           <div data-testid="closeout-warn"><Notice tone="warn" title="마감하기 전에 확인하세요">
             <ul className="mt-1 list-disc space-y-0.5 pl-5">
@@ -459,7 +467,7 @@ export function ForecastModal({ db, site, onClose, closeout = false }: { db: Dem
   );
 }
 
-function ProgressModal({ site, onClose }: { site: Site; onClose: () => void }) {
+export function ProgressModal({ site, onClose }: { site: Site; onClose: () => void }) {
   const toast = useToast();
   const [pct, setPct] = useState(site.progressPct);
   const [stages, setStages] = useState(site.stages.map((s) => ({ id: s.id, name: s.name, progressPct: s.progressPct })));

@@ -136,6 +136,7 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
       endDate: input.endDate,
       // 단계를 넣고 등록하면 전체 공정률도 단계에서 (기간 가중) — 0%로 남지 않게 (D-77 리허설)
       progressPct: stagesWeightedPct(stageRows) ?? 0,
+      progressAt: at,
       managerUserId: input.managerUserId ?? "",
       fieldUserId: input.fieldUserId ?? "",
       stages: stageRows,
@@ -147,7 +148,10 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
     const prevWeighted = stagesWeightedPct(site.stages);
     if (input.stages && (!site.progressManual || site.progressPct === 0 || (prevWeighted !== null && prevWeighted === site.progressPct))) {
       const next = stagesWeightedPct(stageRows);
-      if (next !== null) site.progressPct = next;
+      if (next !== null && next !== site.progressPct) {
+        site.progressPct = next;
+        site.progressAt = at;
+      }
     }
     Object.assign(site, {
       name,
@@ -435,6 +439,8 @@ export function updateProgress(db0: DemoDB, input: UpdateProgressInput, ctx: Ctx
   const site = requireSite(db, input.siteId);
   const prev = site.progressPct;
   site.progressPct = Math.round(input.progressPct);
+  // 본사가 공정률 창에서 저장하면 값이 같아도 ‘확인한 날’ (D-100 노무비 속도)
+  site.progressAt = nowIso(ctx);
   for (const s of input.stages ?? []) {
     const st = site.stages.find((x) => x.id === s.id);
     if (st) st.progressPct = Math.round(s.progressPct);

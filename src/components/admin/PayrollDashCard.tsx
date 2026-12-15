@@ -13,6 +13,7 @@ import { Card, CardHeader } from "@/components/ui/primitives";
 import { fmtMan, todayIso } from "@/lib/domain/format";
 import { activeStatements, statementDue } from "@/lib/domain/payrollApply";
 import { statementReport } from "@/lib/domain/payrollReport";
+import { laborPace } from "@/lib/domain/laborPace";
 import type { DemoDB } from "@/lib/domain/types";
 
 const mLabel = (m: string) => `${Number(m.slice(5))}월`;
@@ -69,6 +70,9 @@ export function PayrollDashCard({ db }: { db: DemoDB }) {
           <ul className="space-y-1" data-testid="dash-payroll-sites">
             {linked.map((x) => {
               const flags = x.cross?.hasCrew ? x.cross.flags.length : 0;
+              // 노무비 속도 (D-100) — 이 속도면 노무 예상보다 많이 드는 현장
+              const pace = x.site!.status === "active" ? laborPace(db, x.site!, todayIso()) : null;
+              const fast = pace?.level === "over" ? pace.gap : 0;
               return (
                 <li key={x.s.code} data-testid="dash-payroll-site" data-site={x.site!.id}>
                   <Link href={`/sites/${x.site!.id}?tab=cost`} className="row-hover block rounded-xl px-2 py-1.5">
@@ -81,10 +85,15 @@ export function PayrollDashCard({ db }: { db: DemoDB }) {
                     <span className="mt-1 block h-2 overflow-hidden rounded-full bg-surface-3" aria-hidden>
                       <span className="block h-full rounded-full bg-active" style={{ width: `${Math.max(2, (x.s.gross / max) * 100)}%` }} />
                     </span>
-                    {(flags > 0 || (x.s.applied?.added ?? 0) > 0) && (
+                    {(flags > 0 || fast > 0 || (x.s.applied?.added ?? 0) > 0) && (
                       <span className="mt-1 flex flex-wrap gap-x-3 text-[0.74rem] font-semibold">
                         {(x.s.applied?.added ?? 0) > 0 && <span className="text-ink-3">원가 +{man0(x.s.applied!.added)}</span>}
                         {flags > 0 && <span className="text-warn">작업 인원 알림과 다른 날 {flags}일</span>}
+                        {fast > 0 && (
+                          <span className="text-warn" data-testid="dash-payroll-pace">
+                            이 속도면 노무 예상보다 +{man0(fast)}
+                          </span>
+                        )}
                       </span>
                     )}
                   </Link>

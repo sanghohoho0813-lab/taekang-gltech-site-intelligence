@@ -1,6 +1,7 @@
 "use client";
 
 /** 본사 — 투입·인건비 (계약 모듈 04 · 검수 S4): 출력 인원 × 팀 단가 = 추정 vs 실제 노무비, 누락·불일치 표시 */
+import { LaborPaceBoard } from "@/components/admin/LaborPace";
 import { MetricTile } from "@/components/domain/Widgets";
 import { useEffect, useState } from "react";
 import { AlertTriangle, Download, Save } from "lucide-react";
@@ -70,6 +71,8 @@ export function LaborBoard() {
           </div>
         }
       />
+      {/* 노무비 속도 (D-100) — 기간과 관계없이 지금까지 누계 */}
+      <LaborPaceBoard db={db} />
       {rows.length === 0 ? (
         <Card>
           <EmptyState title="진행 중인 현장이 없습니다" />

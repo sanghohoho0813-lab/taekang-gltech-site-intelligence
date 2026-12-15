@@ -67,6 +67,8 @@ export interface Site {
   baselineAt?: string;
   /** 본사가 전체 공정률을 단계 가중값과 다르게 직접 정함 — 없으면 전체 공정률은 단계 기간 가중값을 따른다 (D-78) */
   progressManual?: true;
+  /** 공정률을 마지막으로 바꾸거나 확인한 시각 (D-100 노무비 속도 — 오래된 공정률로 경고하지 않게) */
+  progressAt?: string;
   stages: SiteStage[];
   illustration: "logistics" | "office" | "civic";
   /** 출퇴근 확인용 현장 위치 (본사가 등록) */
