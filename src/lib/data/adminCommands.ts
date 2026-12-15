@@ -12,6 +12,7 @@ import { stagesWeightedPct, syncStageDone } from "@/lib/domain/schedule";
 import { uid } from "@/lib/domain/ids";
 import { laborEstimate, teamKey } from "@/lib/domain/labor";
 import { monthBounds } from "@/lib/domain/monthClose";
+import { statementSiteFor } from "@/lib/domain/payrollApply";
 import { CommandError, MAX_AMOUNT, MAX_CONTRACT, claimKey, cleanTeam, clone, teamError, log, nowIso, pastCalendarDate, requireSite, touch, validateAmount, type Ctx } from "./commands";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -334,6 +335,9 @@ export function settleLabor(db0: DemoDB, input: SettleLaborInput, ctx: Ctx) {
   const b = monthBounds(input.month);
   const to = b.to;
   if (site0.startDate > to) throw new CommandError("그 달에는 아직 착공 전인 현장입니다.", "STATE");
+  // 노무비 명세서가 그 달 그 현장을 덮으면 정산을 따로 넣지 않는다 — 실제 지급액으로 이미 맞췄으므로 (D-98)
+  const cover = statementSiteFor(db0, input.siteId, input.month);
+  if (cover) throw new CommandError(`${site0.shortName} ${Number(input.month.slice(5))}월 노무비는 노무비 명세서(지급 ${fmtMan(cover.site.gross)})로 맞췄습니다. 고치려면 ‘노무비 명세서’에서 새 명세서로 바꾸세요.`, "STATE");
   const dup = db0.costEntries.find((e) => e.siteId === input.siteId && e.settle?.month === input.month && (e.status === "active" || e.status === "pending"));
   if (dup) throw new CommandError(`${site0.shortName} ${Number(input.month.slice(5))}월 노무 정산은 이미 넣었습니다 (${fmtMan(dup.amount)}). 고치려면 원가 목록에서 그 건을 고치거나 되돌리세요.`, "STATE");
   const est = laborEstimate(db0, site0, b.from, to);

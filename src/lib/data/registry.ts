@@ -22,6 +22,7 @@ import * as IN from "./intakeCommands";
 import * as MC from "./closeCommands";
 import * as CO from "./changeOrderCommands";
 import * as MN from "./moneyCommands";
+import * as PY from "./payrollCommands";
 import { DEDUCTION_LABEL } from "@/lib/domain/receivables";
 
 type Ctx = C.Ctx;
@@ -93,6 +94,9 @@ export const COMMANDS = {
   updateForecast: (db: DemoDB, a: A.UpdateForecastInput, ctx: Ctx) => R(db, A.updateForecast(db, a, ctx), ctx, "잔여예상 재추정 차이", undefined, [a?.siteId]),
   // 월 마감 노무 정산 (D-79) — 본사만 (현장·발주처는 목록 밖이라 거절)
   settleLabor: (db: DemoDB, a: A.SettleLaborInput, ctx: Ctx) => R(db, A.settleLabor(db, a, ctx), ctx, "노무 정산 차이", undefined, [a?.siteId]),
+  // 노무비 지급명세서 (D-98) — 본사만 · 집계만 받고 모자란 노무비를 현장 원가에 맞춘다
+  importLaborStatement: (db: DemoDB, a: PY.ImportLaborStatementInput, ctx: Ctx) => R(db, PY.importLaborStatement(db, a, ctx), ctx, "노무비 명세서 반영 차이"),
+  removeLaborStatement: (db: DemoDB, a: { statementId: string }, ctx: Ctx) => R(db, PY.removeLaborStatement(db, a, ctx), ctx, "노무비 명세서 취소 차이"),
   // 노무비·외주비에 팀 붙이기 (D-81) — 본사만
   setCostTeams: (db: DemoDB, a: A.SetCostTeamsInput, ctx: Ctx) => A.setCostTeams(db, a, ctx),
   // 월 마감 기록 (D-82) — 마감·다시 열기는 본사, 확인은 대표만

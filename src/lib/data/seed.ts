@@ -586,6 +586,18 @@ function seedAttendance(db: DemoDB, now: Date) {
     at: at(kstDate(-i), "07:50"),
     by: "u-field",
   }));
+  // 지난 달 B현장 직영 작업 인원 (본사가 출력일보에서 가져온 기록 · 가상 · D-98) — 노무비 명세서 날짜 대조 시연용. 평일 3명 · 토요일 2명 · 일요일 쉼
+  {
+    const [y, m] = kstDate(0).split("-").map(Number);
+    const pm = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+    const n = new Date(Date.UTC(y, m - 1, 0)).getUTCDate();
+    for (let d = 1; d <= n; d++) {
+      const date = `${pm}-${String(d).padStart(2, "0")}`;
+      const w = new Date(`${date}T00:00:00Z`).getUTCDay();
+      if (w === 0) continue;
+      db.crewChecks.push({ id: `crew-seed-b-${d}`, siteId: "site-b", workDate: date, team: "직영 유리팀 (가상)", kind: "direct", headcount: w === 6 ? 2 : 3, at: at(date, "07:40"), by: "u-manager", imported: true });
+    }
+  }
   // 주요 자재 수량 (가상 · D-62) — A현장 커튼월 유닛·로이유리, B현장 단열유리. C현장은 품목을 아직 정하지 않음
   //   A 유닛: 설계 240 · 반입 144 · 설치 108(45%) / A 유리: 설계 520 · 반입 180 · 설치 104(20%)
   //   B 유리: 설계 460 · 반입 260 · 설치 276 → ‘설치가 반입보다 많음’(반입 기록 빠짐 확인) 예시

@@ -84,7 +84,7 @@ export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }
   const started = firstUseDate(db);
   const beforeApp = !!started && r.to < started;
   // 월 마감과 같은 기준 — 달이 끝났고, 많이 모자라고(20%·50만 원), 아직 정산 전 (D-83 버그 배시)
-  const laborDue = r.labor.filter((l) => r.ended && laborShort(l) && !l.settled);
+  const laborDue = r.labor.filter((l) => r.ended && laborShort(l) && !l.settled && !l.statement);
   // 지난달 말 미수 + 이달 기성 − 이달 입금 − 이달 발주처 공제(D-89) = 월말 미수 (대시보드 ‘지금 미수’와 다른 이유)
   const prevOut = r.money.reduce((a, m) => a + (m.outstandingAtEnd - m.billed + m.received + m.deducted), 0);
   const nowOut = r.money.reduce((a, m) => a + siteFinancials(db, m.site.id).outstanding, 0);
@@ -290,9 +290,9 @@ export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }
                           {!zero(row.endProfit - row.f.expectedProfit) && <span className="text-ink-3"> → {man(row.f.expectedProfit)}</span>}
                           <span className="block text-[0.74rem] text-ink-3">지금 이익률 {fmtPct(row.f.marginPct)}</span>
                         </td>
-                        <td className={cx("whitespace-nowrap px-3 py-2.5 text-right", l && r.ended && laborShort(l) && !l.settled && "font-semibold text-warn")}>
+                        <td className={cx("whitespace-nowrap px-3 py-2.5 text-right", l && r.ended && laborShort(l) && !l.settled && !l.statement && "font-semibold text-warn")}>
                           {row.labor !== null ? signed(row.labor) : "—"}
-                          {l?.settled && <span className="block text-[0.72rem] text-ink-3">정산함</span>}
+                          {l?.statement ? <span className="block text-[0.72rem] text-ink-3">명세서 기준</span> : l?.settled && <span className="block text-[0.72rem] text-ink-3">정산함</span>}
                         </td>
                       </tr>
                     );

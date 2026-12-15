@@ -115,6 +115,8 @@ test("현장 직원 사진만 보내기 · 추가 비용만 알리기 · 쓰다 
   await page.goto("/field/report?mode=cost");
   await page.getByTestId("easy-site-site-b").click();
   await page.getByTestId("cost-cat-labor").click();
+  // B현장은 지난 달 직영 작업 인원 기록이 있어 ‘어느 팀 몫’을 먼저 묻는다 (D-98 시연 자료) — 모름
+  await page.getByTestId("cost-team-none").click();
   await page.getByTestId("labor-people-plus").click(); // 2명
   await expect(page.getByTestId("cost-readback")).toContainText("60만 원"); // 2명 × 1일 × 30만
   await page.getByTestId("easy-next").click();
@@ -418,7 +420,7 @@ test("작업 인원(출력): 팀 고르기 → 인원 → 단체 사진 → 보�
   const card = page.getByTestId("crew-card");
   await expect(card.getByTestId("crew-row")).toContainText("5명");
   await expect(card.getByTestId("crew-row").locator("img")).toBeVisible();
-  await expect(card.getByTestId("crew-gap")).toHaveAttribute("data-over", "1");
+  await expect(card.getByTestId("crew-gap").filter({ hasText: "A현장" })).toHaveAttribute("data-over", "1");
   await expect(card.getByTestId("crew-flags")).toContainText("보고 공수가 출력 인원보다 많음");
   await expect(card.getByTestId("crew-flags")).toContainText("보낸 사람 출근 기록 없음"); // 최성민 오늘 출근 안 함
 });

@@ -260,6 +260,8 @@ export function viewFor(m: Member, db: DemoDB, now = new Date()): DemoDB {
     attendanceRequests: [],
     workOrders: [],
     importBatches: [],
+    // 노무비 지급명세서 집계 (D-98) — 본사만
+    laborStatements: [],
     materialMoves: [],
     shares: [],
     intakes: [],

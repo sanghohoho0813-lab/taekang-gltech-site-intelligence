@@ -30,6 +30,7 @@ export const LOG_TYPE_LABEL: Record<string, string> = {
   member: "사용자 관리",
   share: "보고서 링크",
   backup: "전체 자료 백업",
+  payroll: "노무비 명세서",
   login: "로그인",
 };
 

@@ -269,6 +269,97 @@ export interface ImportBatch {
   undoneBy?: string;
 }
 
+// ───────────────────────── 노무비 지급명세서 (D-98) ─────────────────────────
+
+/** 공제 합계 (원) */
+export interface PayDeductions {
+  incomeTax: number;
+  localTax: number;
+  employment: number;
+  pension: number;
+  health: number;
+  care: number;
+  other: number;
+  total: number;
+}
+
+/** 명세서 검산 한 줄 — ok(맞음) · warn(틀림, 확인 필요) · info(참고 — 세무사 확인) */
+export interface PayCheck {
+  key: string;
+  level: "ok" | "warn" | "info";
+  label: string;
+  /** 어디인지 (현장 이름 + NO) — 사람 이름은 넣지 않는다 */
+  detail?: string;
+}
+
+/** 명세서의 현장 시트 하나 — 집계만 (사람별 줄 없음) */
+export interface LaborStatementSite {
+  /** 명세서의 현장 번호 (예: 00087) */
+  code: string;
+  name: string;
+  client: string;
+  /** 명세 줄 수 · 사람 수 */
+  rows: number;
+  people: number;
+  manDays: number;
+  dayCount: number;
+  /** 지급액 합계 (지급계 · 공제 전) */
+  gross: number;
+  net: number;
+  deductTotal: number;
+  /** 날짜별 출역 (일한 날만) */
+  days: { d: number; people: number; manDays: number }[];
+  jobs: { job: string; people: number; manDays: number; gross: number }[];
+  rates: { rate: number; people: number; manDays: number }[];
+  weekendManDays: number;
+  sundayManDays: number;
+  /** 연결한 우리 현장 (없으면 현장 밖 — 본사 등) */
+  siteId?: string;
+  /** 이 현장 원가에 반영할지 (올릴 때 고름) */
+  apply?: boolean;
+  /** 반영 결과 — 그때 이미 들어와 있던 노무비(before)와 더한 금액(added) · 명세서보다 더 들어와 있던 금액(over) */
+  applied?: { before: number; added: number; over: number; entryId?: string; voided?: string[] };
+}
+
+/** 브라우저가 명세서에서 뽑아 서버로 보내는 집계 — 이름·주민번호·계좌·주소·전화 없음 */
+export interface LaborStatementDraft {
+  /** YYYY-MM */
+  month: string;
+  from: string;
+  to: string;
+  fileName: string;
+  /** 실인원 · 두 현장 이상 일한 사람 수 · 명세 줄 수 */
+  people: number;
+  multiSite: number;
+  rows: number;
+  manDays: number;
+  dayCount: number;
+  gross: number;
+  nontax: number;
+  net: number;
+  deductions: PayDeductions;
+  checks: PayCheck[];
+  /** 자료 품질 — 직종 빈칸 줄 · 사회보험 확인 참고 줄 · 현장마다 단가가 다른 사람 */
+  quality: { blankJob: number; insuranceHint: number; rateMix: number };
+  sites: LaborStatementSite[];
+}
+
+/** 올린 노무비 지급명세서 (D-98) — 본사만 */
+export interface LaborStatement extends LaborStatementDraft {
+  id: string;
+  at: string;
+  by: string;
+  /** 이 명세서로 넣은 노무비 원가 */
+  entryIds: string[];
+  /** 명세서로 바꾸며 무효로 한 노무 정산(직접 입력) — 명세서를 취소하면 되살린다 */
+  voidedSettleIds?: string[];
+  /** 같은 달 명세서를 다시 올려 바뀜 */
+  replacedAt?: string;
+  replacedBy?: string;
+  undoneAt?: string;
+  undoneBy?: string;
+}
+
 /** 위치 기록 동의 (개인위치정보 수집 동의) */
 export interface LocationConsent {
   userId: string;
@@ -363,7 +454,7 @@ export interface CostEntry {
   /** 자료 가져오기 묶음 (가져오기 취소용) */
   importBatchId?: string;
   /** 월 마감 노무 정산 (D-79) — 출력 인원 × 팀 단가 추정과 입력된 노무비의 차액을 본사가 한 번에 넣은 것 · teams: 팀별로 나눈 금액 (D-81) */
-  settle?: { month: string; estimate: number; actualBefore: number; teams?: { team: string; amount: number }[] };
+  settle?: { month: string; estimate: number; actualBefore: number; teams?: { team: string; amount: number }[]; basis?: "statement"; statementId?: string };
   /** 어느 팀 몫인지 (D-81 · 노무비·외주비) — 작업 인원(출력)의 팀 이름과 같게 쓴다 */
   team?: string;
 }
@@ -1059,6 +1150,8 @@ export interface DemoDB {
   attendanceRequests?: AttendanceRequest[];
   workOrders?: WorkOrder[];
   importBatches?: ImportBatch[];
+  /** 노무비 지급명세서 (D-98) — 본사만 · 집계만 (개인정보 없음) */
+  laborStatements?: LaborStatement[];
   /** 자재 반입·설치 기록 (D-62) */
   materialMoves?: MaterialMove[];
   /** 발주처에 보낸 보고서 링크 (D-73) — 주소의 비밀값은 저장하지 않고 해시(id)만 */

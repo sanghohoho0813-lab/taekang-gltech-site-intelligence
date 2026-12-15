@@ -10,6 +10,7 @@ import { laborEstimate, type LaborSite } from "./labor";
 import { isOpenShift, minutesOf, overlapPairs, periodSummary, type MonthRow } from "./attendance";
 import { todayIso } from "./format";
 import { activeAdjustments, deductedTotal, retentionOpen } from "./receivables";
+import { activeStatement, activeStatements, enteredLabor, statementSiteFor } from "./payrollApply";
 
 export interface CloseSiteMoney {
   site: Site;
@@ -65,8 +66,13 @@ export interface CloseItem {
 
 /** 노무 한 줄 + 월 마감 정산 상태 (D-79) */
 export interface CloseLabor extends LaborSite {
-  /** 이 달 노무 정산 (있으면) */
+  /** 이 달 노무 정산 (있으면 · 노무비 명세서로 넣은 건은 statement에) */
   settled?: CostEntry;
+  /**
+   * 이 달 이 현장을 덮는 노무비 지급명세서 (D-98) — 있으면 출력 기준 정산을 하지 않고 명세서 지급액을 실제값으로 본다.
+   * entered = 지금 들어와 있는 직영 노무비(명세서로 넣은 것 포함) · diff = entered − 명세서 지급액 (+ 더 들어옴 / − 모자람)
+   */
+  statement?: { id: string; gross: number; manDays: number; people: number; entered: number; diff: number };
   /** 정산 뒤에 같은 달로 더 들어온 노무비 */
   afterSettle: { n: number; amount: number };
   /** 출력 기준 추정 − 입력(노무비 + 외주 팀 몫 외주비) (+ 면 입력이 모자람) */
@@ -92,6 +98,8 @@ export interface CloseLabor extends LaborSite {
 
 /** 추정과 입력의 차이를 ‘모자람’으로 볼 기준 — 투입·인건비 화면(labor.ts)과 같은 값 */
 export const LABOR_GAP_WON = 500_000;
+/** 들어온 노무비와 명세서 지급액이 이만큼(원) 넘게 다르면 알린다 (D-98) */
+export const STATEMENT_GAP_WON = 10_000;
 const LABOR_GAP_RATIO = 1.2;
 export function laborShort(l: Pick<LaborSite, "estimate" | "compared">): boolean {
   return l.estimate > 0 && (l.compared === 0 || (l.estimate > l.compared * LABOR_GAP_RATIO && l.estimate - l.compared >= LABOR_GAP_WON));
@@ -304,10 +312,20 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
 
   // ── 노무 (준공 현장도 이 달에 일했으면) ──
   const labor: CloseLabor[] = sites
-    .map((s) => laborEstimate(db, s, from, to))
+    // 명세서가 덮은 현장은 그 달 전체로 센다 — 출력 기록을 그 달 뒤에 쓰기 시작했어도 노무 표에서 빠지지 않게 (D-98 운영 점검)
+    .map((s) => laborEstimate(db, s, from, to, { wholeMonth: !!statementSiteFor(db, s.id, month) }))
     .filter((r) => r.teams.length > 0 || r.actual > 0 || r.subcontractCounted > 0)
     .map((l) => {
-      const settled = db.costEntries.find((e) => e.siteId === l.site.id && e.settle?.month === month && (e.status === "active" || e.status === "pending"));
+      const cover = statementSiteFor(db, l.site.id, month);
+      const settled = db.costEntries.find((e) => e.siteId === l.site.id && e.settle?.month === month && e.settle.basis !== "statement" && (e.status === "active" || e.status === "pending"));
+      // 명세서가 덮으면: 지금 들어와 있는 직영 노무비 = 명세서 반영 전 입력 + 명세서로 넣은 노무비 (외주 팀 몫 정산은 빼고)
+      const statement = cover
+        ? (() => {
+            const fromStatement = db.costEntries.filter((e) => e.siteId === l.site.id && e.settle?.basis === "statement" && e.settle.month === month && (e.status === "active" || e.status === "pending")).reduce((a, e) => a + e.amount, 0);
+            const entered = enteredLabor(db, l.site.id, month).before + fromStatement;
+            return { id: cover.statement.id, gross: cover.site.gross, manDays: cover.site.manDays, people: cover.site.people, entered, diff: entered - cover.site.gross };
+          })()
+        : undefined;
       const later = settled
         ? // 공무가 정산 경고를 보고 승인했거나 본사가 직접 넣은 것은 이미 안 것 — 지울 길 없이 남던 항목 (D-82 공무 점검)
           db.costEntries.filter((e) => e.siteId === l.site.id && e.category === "labor" && e.id !== settled.id && !e.settle && (e.status === "active" || e.status === "pending") && inRange(e.date, from, to) && e.createdAt > settled.createdAt && !(e.reviewedAt && e.reviewedAt > settled.createdAt) && e.source !== "PC")
@@ -322,15 +340,16 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
       return {
         ...l,
         settled,
+        ...(statement ? { statement } : {}),
         afterSettle: { n: later.length, amount: later.reduce((a, e) => a + e.amount, 0) },
         shortfall,
-        canSettle: ended && !settled && laborShort(l),
+        canSettle: ended && !settled && !statement && laborShort(l),
         subcontractCovered: l.subcontractCounted,
         suggested,
         planOver: Math.max(0, suggested - Math.max(0, shortfall)) >= 10_000 ? suggested - Math.max(0, shortfall) : 0,
         teamLeft: settled ? teamPlan.filter((t) => t.suggest >= LABOR_GAP_WON).map((t) => ({ team: t.team, amount: t.suggest })) : [],
         teamPlan,
-        reShort: reShort >= LABOR_GAP_WON ? reShort : 0,
+        reShort: !statement && reShort >= LABOR_GAP_WON ? reShort : 0,
       };
     });
 
@@ -395,7 +414,16 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
       items.push({ kind: "labor", text: `${l.site.shortName} — 노무 정산 뒤에 다시 ${man(l.reShort)} 모자랍니다 (출력이 더 들어왔거나, 정산 때 셈한 노무비가 반려됐거나, 팀 단가가 바뀜). 빠진 노무비를 넣거나 정산 건을 되돌린 뒤 다시 넣으세요`, href: `/sites/${l.site.id}?tab=cost` });
     if (l.settled && l.afterSettle.n > 0)
       items.push({ kind: "labor", text: `${l.site.shortName} — 노무 정산(${short(kst(l.settled.createdAt))}) 뒤에 같은 달 노무비 ${l.afterSettle.n}건(${man(l.afterSettle.amount)})이 더 들어왔습니다. 정산과 겹치지 않는지 확인하세요`, href: `/sites/${l.site.id}?tab=cost` });
+    // 노무비 명세서와 어긋남 (D-98) — 1만 원 넘게 차이 나면
+    if (l.statement && l.statement.diff >= STATEMENT_GAP_WON)
+      items.push({ kind: "labor", text: `${l.site.shortName} — 들어와 있는 노무비(${man(l.statement.entered)})가 노무비 명세서 지급액(${man(l.statement.gross)})보다 ${man(l.statement.diff)} 많습니다. 현장 보고·공무 입력이 명세서와 겹치는지 확인하세요`, href: `/sites/${l.site.id}?tab=cost` });
+    else if (l.statement && -l.statement.diff >= STATEMENT_GAP_WON)
+      items.push({ kind: "labor", text: `${l.site.shortName} — 들어와 있는 노무비(${man(l.statement.entered)})가 노무비 명세서 지급액(${man(l.statement.gross)})보다 ${man(-l.statement.diff)} 적습니다 (명세서로 넣은 노무비를 고쳤거나 취소함). 노무비 명세서에서 다시 올리면 맞춰집니다`, href: `/payroll?month=${month}` });
   }
+  // 명세서를 쓰는 회사인데 이 달 명세서가 아직 없으면 (D-98) — 처음 올린 달부터
+  const firstStatement = activeStatements(db).map((x) => x.month).sort()[0];
+  if (ended && firstStatement && month >= firstStatement && !activeStatement(db, month))
+    items.push({ kind: "labor", text: `${Number(month.slice(5))}월 노무비 명세서를 아직 올리지 않았습니다 — 세무사 사무실 명세서를 올리면 현장별 노무비가 실제 지급액으로 맞춰집니다`, href: `/payroll?month=${month}` });
   const completedSites = sites.filter((s) => s.status === "completed" && (!s.warranty?.completedDate || inRange(s.warranty.completedDate, from, to)));
   // 준공 원가 — 준공한 달이 지나도 마감할 때까지 매달 띄운다 (D-79 · 준공한 달에 못 닫으면 다음 달 화면에서 사라지던 문제)
   for (const s of db.sites.filter((x) => x.status === "completed" && (!x.warranty?.completedDate || x.warranty.completedDate <= to) && x.startDate <= to)) {
@@ -449,7 +477,7 @@ export function monthCostRows(db: DemoDB, month: string, today = todayIso()): (s
         IMPACT_LABEL[e.forecastImpact],
         REASON_LABEL[e.reason],
         note,
-        e.settle ? "본사 입력 (노무 정산)" : SOURCE_LABEL[e.source],
+        e.settle ? (e.settle.basis === "statement" ? "본사 입력 (노무비 명세서)" : "본사 입력 (노무 정산)") : SOURCE_LABEL[e.source],
         name(e.createdBy),
         STATUS_LABEL[e.status],
         e.reviewedAt ? `${kst(e.reviewedAt)} ${name(e.reviewedBy)}`.trim() : "",

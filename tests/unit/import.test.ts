@@ -186,8 +186,8 @@ describe("자료 준비 점검", () => {
     expect(st("field-user")).toBe("ok");
     expect(st("rates")).toBe("warn"); // 시드 팀은 단가 미설정
     expect(st("crew")).toBe("ok");
-    const b = r.sites.find((s) => s.site.id === "site-b")!;
-    expect(b.items.find((i) => i.key === "crew")?.status).toBe("warn"); // 작업 인원 보고 없음
+    const c = r.sites.find((s) => s.site.id === "site-c")!;
+    expect(c.items.find((i) => i.key === "crew")?.status).toBe("warn"); // 작업 인원 보고 없음 (B현장은 D-98부터 지난 달 직영 기록이 있음)
     // 위치를 지우면 ‘빠짐’
     const noGeo: DemoDB = { ...db, sites: db.sites.map((s) => (s.id === "site-a" ? { ...s, geo: undefined } : s)) };
     expect(readinessAll(noGeo, TODAY).sites.find((s) => s.site.id === "site-a")!.items.find((i) => i.key === "geo")?.status).toBe("missing");

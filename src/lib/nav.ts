@@ -46,6 +46,7 @@ export const NAV: NavItem[] = [
   { href: "/orders", label: "지시·확인", icon: "ClipboardCheck", group: "ops", roles: INTERNAL, desc: "작업지시·현장 보고 확인·근태 수정 요청" },
   { href: "/schedule", label: "공정 일정", icon: "CalendarClock", group: "ops", roles: INTERNAL, desc: "계획 대비 늦은 공정·준공 예상·출근 공백" },
   { href: "/labor", label: "투입·인건비", icon: "HardHat", group: "ops", roles: INTERNAL, desc: "작업 인원 × 팀 단가 추정 vs 실제 노무비·누락 표시" },
+  { href: "/payroll", label: "노무비 명세서", icon: "ReceiptText", group: "ops", roles: INTERNAL, desc: "세무사 노무비 지급명세서 올리기 — 검산·현장별 실제 노무비·출력 대조 (이름·주민번호는 보내지 않음)" },
   { href: "/attendance", label: "출퇴근 현황", icon: "MapPinCheck", group: "ops", roles: INTERNAL, desc: "GPS 출퇴근·보고 위치·의심 표시" },
   { href: "/my-actions", label: "내 조치", fieldLabel: "본사 요청", icon: "ListChecks", group: "ops", roles: ALL_INTERNAL, desc: "배정된 위험 조치 처리" },
   { href: "/my", label: "내 정보", icon: "UserRound", group: "ops", roles: ["field"], alsoAccess: ["ceo", "manager"], desc: "글자 크기·내가 보낸 보고·비밀번호" },

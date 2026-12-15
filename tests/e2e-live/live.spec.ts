@@ -5,6 +5,7 @@ import { gunzipSync } from "node:zlib";
  * 테스트는 순서대로 같은 DB를 이어서 쓴다.
  */
 import { test, expect, chromium, type Browser, type Page } from "@playwright/test";
+import { buildSamplePayrollXml } from "../../src/lib/domain/payroll";
 
 const CEO = { email: "ceo@taekang.test", password: "Taekang2026" };
 const FIELD = { email: "park@taekang.test", password: "ParkField2026" };
@@ -991,9 +992,14 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
     await field.goto("/my");
     // 화면에서 예상 못 한 오류 (전화번호가 섞인 문구)
-    const sentErr = field.waitForResponse((r) => r.url().endsWith("/api/client-error") && r.request().method() === "POST");
-    await field.evaluate(() => setTimeout(() => { throw new Error("테스트 화면 오류 010-1234-5678"); }, 0));
-    expect((await sentErr).status()).toBe(200);
+    // 오류 감지는 화면이 다 뜬 뒤(useEffect) 붙는다 — 느린 실행에서 그 전에 던지면 못 잡으므로 잡힐 때까지 다시 던진다 (같은 문구는 1번만 보내므로 번호를 붙임)
+    let tries = 0;
+    await expect(async () => {
+      tries += 1;
+      const sentErr = field.waitForResponse((r) => r.url().endsWith("/api/client-error") && r.request().method() === "POST", { timeout: 3_000 });
+      await field.evaluate((n) => setTimeout(() => { throw new Error(`테스트 화면 오류 010-1234-5678 (시도 ${n})`); }, 0), tries);
+      expect((await sentErr).status()).toBe(200);
+    }).toPass({ timeout: 30_000 });
     // 현장 의견
     await field.getByTestId("fb-cat-photo").click();
     await field.getByTestId("fb-send").click();
@@ -1001,7 +1007,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
 
     const ceo = await login(browser, CEO.email, CEO.password);
     await ceo.goto("/quality");
-    const err = ceo.getByTestId("quality-error").filter({ hasText: "테스트 화면 오류" });
+    const err = ceo.getByTestId("quality-error").filter({ hasText: "테스트 화면 오류" }).first();
     await expect(err).toHaveAttribute("data-source", "client");
     await expect(err).toContainText("[숫자]");
     await expect(err).not.toContainText("1234-5678");
@@ -1759,6 +1765,86 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
       .poll(async () => ((await (await ceo.request.get("/api/state")).json()).db.activityLogs as { type: string; summary: string }[]).filter((l) => l.type === "login").map((l) => l.summary).join("|"), { timeout: 15_000 })
       .toMatch(/로그인 — (PC|아이폰|안드로이드)/);
     await anon.close();
+  });
+
+  test("노무비 명세서(D-98): 본사가 세무사 명세서를 올림 → 서버로 가는 요청에 이름·주민번호·계좌·전화·주소 없음 → 현장 원가에 실제 노무비 → 보고서·월 마감 → 취소 · 시연용 가상 명세서 없음 · 현장소장·발주처는 403·데이터 없음", async ({ browser }) => {
+    const page = await login(browser, CEO.email, CEO.password);
+    // 지난 달 (한국 시각) — 끝난 달만 올릴 수 있다
+    const [y, m] = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 7).split("-").map(Number);
+    const month = m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+    const NAMES = ["홍길동", "김철수", "이영희"];
+    const xml = buildSamplePayrollXml({
+      month,
+      company: "(주)태강지엘텍",
+      withTotal: true,
+      brokenComment: true,
+      sheets: [
+        {
+          code: "00087",
+          client: "○○건설",
+          name: "물류센터 커튼월 창호 공사",
+          workers: [
+            { name: NAMES[0], job: "용접공", birth: "800101-1", rate: 250_000, days: { 3: 1, 4: 1, 5: 1, 6: 1 } },
+            { name: NAMES[1], job: "", birth: "750505-1", rate: 200_000, days: { 3: 1, 10: 0.5 } },
+          ],
+        },
+        { code: "00001", client: "", name: "본사", workers: [{ name: NAMES[2], job: "", birth: "650303-2", rate: 180_000, days: { 7: 1 } }] },
+      ],
+    });
+    await page.goto("/payroll");
+    await expect(page.getByTestId("payroll-intro")).toBeVisible();
+    // 운영판에는 시연용 가상 명세서가 없다
+    await expect(page.getByTestId("payroll-try-sample")).toHaveCount(0);
+    await expect(page.getByTestId("payroll-demo")).toHaveCount(0);
+    await page.getByTestId("payroll-file").setInputFiles({ name: `${month.replace("-", "")}_노무비_지급명세서.xls`, mimeType: "application/vnd.ms-excel", buffer: Buffer.from(xml) });
+    const pv = page.getByTestId("payroll-preview");
+    await expect(pv.getByTestId("payroll-check")).toHaveCount(10);
+    await expect(pv.locator('[data-testid="payroll-check"][data-level="warn"]')).toHaveCount(0);
+    // 현장 이름이 비슷해 우리 현장으로 골라진다 · 본사는 넣지 않음
+    await expect(pv.getByTestId("payroll-site-select").nth(0)).toHaveValue(siteId);
+    await expect(pv.getByTestId("payroll-site-select").nth(1)).toHaveValue("");
+    const gross = 250_000 * 4 + 200_000 * 1.5;
+    // 서버로 가는 요청 본문을 그대로 확인
+    const req = page.waitForRequest((r) => r.url().endsWith("/api/commands") && (r.postData() ?? "").includes("importLaborStatement"));
+    await pv.getByTestId("payroll-submit").click();
+    const body = (await req).postData() ?? "";
+    for (const pii of [...NAMES, "800101", "750505", "650303", "000-0000-0000", "010-0000-0000", "가상시 가상구", "가상은행"]) expect(body, `보내면 안 되는 값: ${pii}`).not.toContain(pii);
+    await expect(page.getByTestId("payroll-report")).toHaveAttribute("data-month", month);
+    // 서버 저장: 집계만 · 현장 원가에 실제 노무비 (공제 전 지급액)
+    let db = (await (await page.request.get("/api/state")).json()).db;
+    expect(db.laborStatements).toHaveLength(1);
+    const st = db.laborStatements[0];
+    expect(st).toMatchObject({ month, people: 3, manDays: 6.5, gross: gross + 180_000 });
+    expect(JSON.stringify(st)).not.toMatch(/홍길동|김철수|이영희|\d{6}-[1-4]/);
+    const entry = db.costEntries.find((e: { id: string }) => e.id === st.entryIds[0]);
+    expect(entry).toMatchObject({ siteId, category: "labor", status: "active", settle: { month, basis: "statement" } });
+    expect(entry.amount).toBe(gross - st.sites[0].applied.before);
+    // 월 마감 화면 — 그 달 노무는 ‘명세서 기준’
+    await page.goto(`/close?month=${month}`);
+    await expect(page.locator(`[data-testid="close-labor-row"][data-site="${siteId}"]`).getByTestId("close-statement")).toContainText("명세서 기준");
+    // 현장소장·발주처: 명령 403 · 데이터에 없음 · 화면 없음
+    const members = (await (await page.request.get("/api/admin/members")).json()).members as { id: string; email: string; active: boolean }[];
+    const park = members.find((x) => x.email === FIELD.email)!;
+    if (!park.active) expect((await page.request.patch(`/api/admin/members/${encodeURIComponent(park.id)}`, { data: { active: true } })).status()).toBe(200);
+    const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
+    const partner = await login(browser, PARTNER.email, PARTNER.password, { width: 390, height: 844 });
+    for (const who of [field, partner]) {
+      expect((await who.request.post("/api/commands", { data: { name: "removeLaborStatement", args: { statementId: st.id } } })).status()).toBe(403);
+      expect((await who.request.post("/api/commands", { data: { name: "importLaborStatement", args: { statement: st } } })).status()).toBe(403);
+      const v = (await (await who.request.get("/api/state")).json()).db;
+      expect(v.laborStatements ?? []).toEqual([]);
+      await who.goto("/payroll");
+      await expect(who.getByTestId("payroll-intro")).toHaveCount(0);
+      await expect(who.getByTestId("payroll-report")).toHaveCount(0);
+    }
+    // 취소 → 넣은 노무비 무효 · 기록은 ‘취소함’
+    await page.goto("/payroll");
+    await page.getByTestId("payroll-undo").click();
+    await page.getByTestId("payroll-undo-confirm").click();
+    await expect(page.getByTestId("payroll-intro")).toBeVisible();
+    db = (await (await page.request.get("/api/state")).json()).db;
+    expect(db.laborStatements[0].undoneAt).toBeTruthy();
+    expect(db.costEntries.find((e: { id: string }) => e.id === st.entryIds[0]).status).toBe("voided");
   });
 
   test("PC 화면 상단 띠가 본문을 덮지 않음 (D-92 긴급): 운영판에는 시연 조작 바가 없으므로 띠·메뉴가 맨 위에 붙고, 본문은 띠 아래에서 시작 · 첫 버튼을 누를 수 있음", async ({ browser }) => {

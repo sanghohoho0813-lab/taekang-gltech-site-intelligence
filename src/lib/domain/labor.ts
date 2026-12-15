@@ -83,10 +83,14 @@ export function teamRate(db: DemoDB, team: string): { rate: number; set: boolean
 
 const fmt = (n: number) => `${Math.round(n / 10_000).toLocaleString("ko-KR")}만 원`;
 
-export function laborEstimate(db: DemoDB, site: Site, from: string, to: string): LaborSite {
+/**
+ * opts.wholeMonth — 출력 기록을 쓰기 시작한 날로 자르지 않고 기간 전체를 센다.
+ * 노무비 명세서가 그 달을 덮으면 명세서가 그 달 전체의 실제 노무비라서, 앱을 쓰기 전 달(출력 기록 없음)도 월 마감 노무 표에 보여야 한다 (D-98)
+ */
+export function laborEstimate(db: DemoDB, site: Site, from: string, to: string, opts?: { wholeMonth?: boolean }): LaborSite {
   const allCrew = (db.crewChecks ?? []).filter((c) => c.siteId === site.id);
   const firstCrew = allCrew.map((c) => c.workDate).sort()[0];
-  const compareFrom = firstCrew && firstCrew > from ? firstCrew : from;
+  const compareFrom = !opts?.wholeMonth && firstCrew && firstCrew > from ? firstCrew : from;
   const crew = allCrew.filter((c) => c.workDate >= compareFrom && c.workDate <= to);
   const byTeam = new Map<string, LaborTeamRow>();
   const teamDays = new Map<string, Set<string>>();

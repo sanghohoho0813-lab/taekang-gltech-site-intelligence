@@ -297,7 +297,16 @@ export function CloseBoard() {
                         {l.subcontractCovered > 0 && <span className="block text-[0.72rem] font-medium text-ink-3">외주비 {fmtMan(l.subcontractCovered)} 포함</span>}
                       </td>
                       <td className="no-print px-3 py-2 font-sans">
-                        {l.settled ? (
+                        {l.statement ? (
+                          <span className="inline-flex flex-wrap items-center gap-1 text-[0.78rem] text-ink-2" data-testid="close-statement">
+                            <Badge tone="ok">명세서 기준</Badge> 지급 {fmtMan(l.statement.gross)} · {l.statement.manDays}공수
+                            {Math.abs(l.statement.diff) >= 10_000 && (
+                              <span className="block w-full text-[0.74rem] font-semibold text-warn">
+                                들어온 노무비가 {fmtMan(Math.abs(l.statement.diff))} {l.statement.diff > 0 ? "많음" : "적음"}
+                              </span>
+                            )}
+                          </span>
+                        ) : l.settled ? (
                           <span className="inline-flex flex-wrap items-center gap-1 text-[0.78rem] text-ink-2" data-testid="close-settled">
                             <Badge tone="ok">정산함</Badge> {fmtMan(l.settled.amount)} · {short(l.settled.date)}자{todayIso(new Date(l.settled.createdAt)) !== l.settled.date ? ` · ${short(todayIso(new Date(l.settled.createdAt)))} 입력` : ""}
                             {l.settled.settle?.teams?.length ? <span className="block w-full text-[0.74rem] text-ink-3" data-testid="close-settled-teams">{l.settled.settle.teams.map((t) => `${t.team} ${fmtMan(t.amount)}`).join(" · ")}</span> : null}

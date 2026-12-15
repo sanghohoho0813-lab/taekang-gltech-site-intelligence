@@ -364,8 +364,8 @@ test("자료 이관·점검: 준비 점검 → 기성·입금 붙여넣기(오�
   // 숫자 맞추기 점검 (D-85) — 시연 자료는 화면끼리 다른 숫자 0건
   await expect(page.getByTestId("integrity")).toHaveAttribute("data-err", "0");
   await expect(page.getByTestId("integrity").getByTestId("integrity-row")).toHaveCount(10); // D-87 월 마감 엑셀 대조 추가
-  // 준비 점검: B현장은 작업 인원 보고 없음 → ‘가져오기’ 누르면 작업 인원 양식으로
-  const b = page.locator('[data-testid="ready-site"][data-site="site-b"]');
+  // 준비 점검: C현장은 작업 인원 보고 없음 → ‘가져오기’ 누르면 작업 인원 양식으로 (B현장은 D-98부터 지난 달 직영 기록이 있음)
+  const b = page.locator('[data-testid="ready-site"][data-site="site-c"]');
   await expect(b.locator('[data-key="crew"]')).toHaveAttribute("data-status", "warn");
   await b.locator('[data-key="crew"]').getByTestId("ready-import").click();
   await expect(page.getByTestId("import-kind-crew")).toHaveAttribute("aria-checked", "true");

@@ -52,7 +52,11 @@ describe("작업 인원 보고 (출력)", () => {
   });
   it("팀별 합계·최근 팀", () => {
     const db = createSeed(NOW);
-    expect(crewSummary(db, "2026-10-01", "2026-11-02")).toEqual([{ siteId: "site-a", team: "유리 설치팀 (가상 협력업체)", kind: "subcontract", days: 5, personDays: 20, noPhoto: 5 }]);
+    expect(crewSummary(db, "2026-10-01", "2026-11-02")).toEqual([
+      { siteId: "site-a", team: "유리 설치팀 (가상 협력업체)", kind: "subcontract", days: 5, personDays: 20, noPhoto: 5 },
+      // D-98: 지난 달(10월) B현장 직영 — 출력일보에서 가져온 기록 (평일 3명 · 토 2명 · 일 쉼)
+      { siteId: "site-b", team: "직영 유리팀 (가상)", kind: "direct", days: 27, personDays: 76, noPhoto: 27 },
+    ]);
     expect(recentTeams(db, "site-a")[0]).toMatchObject({ team: "유리 설치팀 (가상 협력업체)", last: 4 });
   });
 });
