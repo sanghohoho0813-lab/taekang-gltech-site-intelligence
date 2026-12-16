@@ -68,6 +68,7 @@ export const COMMAND_SPEC: Record<CommandName, { label: string; group: CmdGroup;
   voidCostEntry: { label: "추가 비용 취소", group: "money", allow: FIELD },
   reviewCostEntry: { label: "공무 확인 — 비용 금액 확정", group: "money", allow: HQ },
   updateForecast: { label: "잔여 예상 원가 수정 (준공 현장 원가 마감 포함)", group: "money", allow: HQ },
+  setLaborPaceAck: { label: "노무비 속도 알림 그대로 두기(이유)·다시 알리기", group: "money", allow: HQ },
   setCostTeams: { label: "노무비·외주비에 팀 붙이기 (메모로 찾은 팀 · 금액은 그대로)", group: "money", allow: HQ },
   settleLabor: { label: "월 마감 노무 정산 (출력 기준 차액 입력 · 현장·달마다 한 번)", group: "money", allow: HQ },
   importLaborStatement: { label: "노무비 명세서 올리기 (집계만 · 원가 맞춤)", group: "money", allow: HQ },
@@ -140,7 +141,7 @@ export interface CollectionSpec {
   keep: string;
 }
 export const COLLECTION_SPEC: Record<CollectionName, CollectionSpec> = {
-  sites: { label: "현장", holds: "현장명·발주처·공사 기간·공정률·공정 단계·담당·출퇴근 위치와 반경·주요 자재 품목(설계 수량)·하자보증 기간·준공일(금액 없음)", field: "담당 현장만 (하자보증 메모 빼고)", partner: "공개된 현장만 (자재 품목·하자보증 메모 빼고)", keep: "준공 뒤에도 보관" },
+  sites: { label: "현장", holds: "현장명·발주처·공사 기간·공정률·공정 단계·담당·출퇴근 위치와 반경·주요 자재 품목(설계 수량)·하자보증 기간·준공일(금액 없음)", field: "담당 현장만 (하자보증·노무비 속도 메모 빼고)", partner: "공개된 현장만 (자재 품목·하자보증·노무비 속도 메모 빼고)", keep: "준공 뒤에도 보관" },
   contracts: { label: "계약", holds: "원 계약 금액·계약일·실행예산 합계", field: "금액 0으로 바꿔 보냄", partner: "금액 0으로 바꿔 보냄", keep: "보관" },
   budgets: { label: "실행예산", holds: "공종(자재·노무·외주·장비·경비)별 실행예산", field: DATA_NONE, partner: DATA_NONE, keep: "보관" },
   forecasts: { label: "잔여 예상 원가", holds: "공종별 앞으로 더 들 비용 (본사 추정)", field: DATA_NONE, partner: DATA_NONE, keep: "보관" },

@@ -90,8 +90,9 @@ export function PayrollDashCard({ db }: { db: DemoDB }) {
                         {(x.s.applied?.added ?? 0) > 0 && <span className="text-ink-3">원가 +{man0(x.s.applied!.added)}</span>}
                         {flags > 0 && <span className="text-warn">작업 인원 알림과 다른 날 {flags}일</span>}
                         {fast > 0 && (
-                          <span className="text-warn" data-testid="dash-payroll-pace">
+                          <span className={pace?.ack ? "text-ink-3" : "text-warn"} data-testid="dash-payroll-pace">
                             이 속도면 노무 예상보다 +{man0(fast)}
+                            {pace?.ack ? " · 그대로 두기로 함" : ""}
                           </span>
                         )}
                       </span>

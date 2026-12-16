@@ -13,6 +13,7 @@ import { coAttentionCount } from "./changeOrders";
 import { moneyIntegrity } from "./integrity";
 import { todayIso } from "./format";
 import { statementDue } from "./payrollApply";
+import { laborPaceTodo } from "./laborPace";
 
 /** 전체 자료 백업 알림 간격 (D-96) — 데이터베이스 자동 백업 요금제를 쓰기 전까지는 회사가 직접 받아 둔 파일이 유일한 사본 */
 export const BACKUP_REMIND_DAYS = 7;
@@ -26,7 +27,7 @@ export function backupDue(db: Pick<DemoDB, "backup" | "sites">, today: string): 
   return days >= BACKUP_REMIND_DAYS ? { days } : null;
 }
 
-export type PendingKey = "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity";
+export type PendingKey = "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity" | "pace" | "pace-stale";
 export interface PendingItem {
   key: PendingKey;
   label: string;
@@ -64,6 +65,16 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     ...(() => {
       const due = role === "field" ? null : statementDue(db, today);
       return due ? [{ key: "payroll" as const, label: `${Number(due.slice(5))}월 노무비 명세서 — 세무사 사무실에서 받으면 올리기`, n: 1, href: `/payroll?month=${due}` }] : [];
+    })(),
+    // 노무비 속도 (D-101) — 노무비가 공정보다 빨리 나가는데 아직 아무도 보지 않은 현장 · 공정률이 한 달 넘게 그대로라 속도를 볼 수 없는 현장 (본사만 · 있을 때만)
+    ...(() => {
+      if (role === "field") return [];
+      const t = laborPaceTodo(db, today);
+      const href = (xs: { site: { id: string } }[]) => (xs.length === 1 ? `/sites/${xs[0].site.id}?tab=cost` : "/labor#labor-pace");
+      return [
+        ...(t.over.length ? [{ key: "pace" as const, label: "노무비가 공정보다 빨리 나가는 현장 — 노무 잔여예상 확인", n: t.over.length, href: href(t.over) }] : []),
+        ...(t.stale.length ? [{ key: "pace-stale" as const, label: "공정률이 한 달 넘게 그대로인 현장 — 공정률 확인", n: t.stale.length, href: href(t.stale) }] : []),
+      ];
     })(),
     { key: "fix", label: "근태 수정 요청", n: (db.attendanceRequests ?? []).filter((q) => q.status === "pending").length, href: "/orders?tab=fixes" },
     // 엑셀로 옮긴 지난 기록은 이미 확인된 것 (D-71)

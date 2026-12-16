@@ -90,3 +90,55 @@ test("D-100 현장 직원에게는 노무비 속도가 없다", async ({ page })
   await page.goto("/labor");
   await expect(page.getByTestId("labor-pace")).toHaveCount(0);
 });
+
+test("D-101 처리 대기 → C현장 이익 영향 → 이유 적고 그대로 두기 → 처리 대기·표에서 조용 → 다시 알리기", async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await freshStart(page);
+  await page.goto("/dashboard");
+  const pending = page.getByTestId("pending-pace");
+  await expect(pending).toContainText("노무비가 공정보다 빨리 나가는 현장");
+  await expect(pending.locator("b")).toHaveText("1");
+  await pending.click();
+  await expect(page).toHaveURL(/\/sites\/site-c\?tab=cost/);
+  const card = page.getByTestId("site-pace");
+  await expect(card.getByTestId("site-pace-profit")).toContainText(/이 속도대로라면 현장 예상 이익 .+ → .+ \(이익률 .+% → .+%\)/);
+
+  // 이유 없이 저장하면 막힘 → 보기에서 골라 저장
+  await card.getByTestId("site-pace-ack-open").click();
+  const form = page.getByTestId("pace-ack-form");
+  await form.getByTestId("pace-ack-save").click();
+  await expect(form).toContainText("2자 이상");
+  await expect(card).not.toHaveAttribute("data-acked", "1");
+  await form.getByTestId("pace-ack-preset").first().click();
+  await expect(form.locator("#pace-ack-note")).toHaveValue("앞 공정에 사람이 몰리는 구간이라 뒤로 갈수록 줄어듦");
+  await form.getByTestId("pace-ack-save").click();
+  await expect(form).toBeHidden();
+  await expect(card).toHaveAttribute("data-acked", "1");
+  await expect(card).toHaveAttribute("data-level", "over"); // 판단은 그대로, 알림만 멈춤
+  await expect(card.getByTestId("site-pace-ack")).toContainText("그대로 두기로 함");
+  await expect(card.getByTestId("site-pace-ack")).toContainText("“앞 공정에 사람이 몰리는 구간이라 뒤로 갈수록 줄어듦”");
+  await expect(card.getByTestId("site-pace-ack")).toContainText("까지 알리지 않음");
+
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("pending-board")).toBeVisible();
+  await expect(page.getByTestId("pending-pace")).toHaveCount(0);
+  await page.goto("/labor");
+  const row = page.locator('[data-testid="labor-pace-row"][data-site="site-c"]');
+  await expect(row).toHaveAttribute("data-acked", "1");
+  await expect(row).toContainText("그대로 두기로 함");
+
+  // 다시 알리기
+  await page.goto("/sites/site-c?tab=cost");
+  await page.getByTestId("site-pace-unack").click();
+  await expect(page.getByTestId("site-pace")).not.toHaveAttribute("data-acked", "1");
+  await expect(page.getByTestId("site-pace-ack-open")).toBeVisible();
+  await page.goto("/dashboard");
+  await expect(page.getByTestId("pending-pace").locator("b")).toHaveText("1");
+
+  // 휴대폰 폭: 카드·창 가로 넘침 없음
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/sites/site-c?tab=cost");
+  await page.getByTestId("site-pace-ack-open").click();
+  await expect(page.getByTestId("pace-ack-form")).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});

@@ -104,6 +104,7 @@ export const COMMANDS = {
   confirmMonthClose: (db: DemoDB, a: MC.ConfirmMonthCloseInput, ctx: Ctx) => MC.confirmMonthClose(db, a, ctx),
   reopenMonthClose: (db: DemoDB, a: MC.ReopenMonthCloseInput, ctx: Ctx) => MC.reopenMonthClose(db, a, ctx),
   updateProgress: (db: DemoDB, a: A.UpdateProgressInput, ctx: Ctx) => A.updateProgress(db, a, ctx),
+  setLaborPaceAck: (db: DemoDB, a: A.SetLaborPaceAckInput, ctx: Ctx) => A.setLaborPaceAck(db, a, ctx),
   setCompanySettings: (db: DemoDB, a: A.CompanySettingsInput, ctx: Ctx) => A.setCompanySettings(db, a, ctx),
   reviewCostEntry: (db: DemoDB, a: A.ReviewCostEntryInput, ctx: Ctx) => R(db, A.reviewCostEntry(db, a, ctx), ctx, `공무 확인 — ${entryLabel(db, a.entryId)}`, a.entryId, [entrySite(db, a?.entryId)]),
   // 출퇴근 (GPS)

@@ -9,8 +9,8 @@
  * - 공정률이 오래되면 노무비만 쌓여 속도가 부풀어 보인다 → 31일 넘게 공정률을 바꾸거나 확인하지 않았으면 경고하지 않는다
  * - 공정률 10% 미만은 보지 않는다 (작은 숫자로 나누면 크게 흔들림)
  */
-import type { DemoDB, Site } from "./types";
-import { categoryBreakdown } from "./calc";
+import type { DemoDB, LaborPaceAck, Site } from "./types";
+import { categoryBreakdown, siteFinancials } from "./calc";
 import { fmtMan, todayIso } from "./format";
 
 export const PACE_MIN_PROGRESS = 10;
@@ -19,7 +19,20 @@ export const PACE_STALE_DAYS = 31;
 export const PACE_GAP_RATIO = 0.1;
 export const PACE_GAP_WON = 5_000_000;
 
+/** ‘이유 적고 그대로 두기’는 이만큼 지나면 다시 알린다 (D-101) */
+export const PACE_ACK_DAYS = 31;
+/** 그대로 둔 뒤 차이가 노무 예상의 5%와 500만 원 중 큰 값 넘게 더 나빠지면 그 전이라도 다시 알린다 */
+export const PACE_ACK_WORSE_RATIO = 0.05;
+
 export type PaceLevel = "over" | "under" | "ok" | "stale" | "na";
+
+/** 이 속도대로 가면 현장 예상 이익이 어떻게 되는지 (D-101) — 다른 원가는 지금 잡힌 예상 그대로라고 보고 노무 차이만 반영 */
+export interface PaceProfit {
+  now: number;
+  atPace: number;
+  marginNow: number;
+  marginAtPace: number;
+}
 
 export interface LaborPace {
   site: Site;
@@ -40,6 +53,10 @@ export interface LaborPace {
   text: string;
   /** ‘잔여예상 다시 잡기’에 미리 채울 노무 잔여예상 (이 속도면 남은 노무비 · 10만 원 단위) */
   suggestRemaining: number;
+  /** 이익 영향 (계약이 없는 현장은 없음) */
+  profit?: PaceProfit;
+  /** 지금 유효한 ‘그대로 두기’ (기간이 지났거나 더 나빠졌으면 없음) */
+  ack?: LaborPaceAck & { until: string };
 }
 
 const man = (n: number) => fmtMan(Math.round(n / 10_000) * 10_000);
@@ -54,6 +71,32 @@ export function progressDate(db: Pick<DemoDB, "reports" | "activityLogs">, site:
   return c.sort().at(-1);
 }
 
+const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const pct1 = (gap: number, eac: number) => (eac > 0 ? Math.round((gap / eac) * 1000) / 10 : 0);
+
+/** 차이 ÷ 노무 예상 (%) — ‘그대로 두기’에 금액 대신 남기는 값 */
+export const paceGapPct = (p: Pick<LaborPace, "gap" | "eac">) => pct1(p.gap, p.eac);
+
+/** ‘그대로 두기’가 아직 유효한지 — 같은 방향(많이/적게)이고, 31일 안이고, 그때보다 노무 예상의 5%(최소 500만 원) 넘게 더 나빠지지 않았으면 */
+export function activeAck(ack: LaborPaceAck | undefined, p: Pick<LaborPace, "level" | "gap" | "eac">, today: string): (LaborPaceAck & { until: string }) | undefined {
+  if (!ack || (p.level !== "over" && p.level !== "under") || ack.level !== p.level) return undefined;
+  const until = addDays(todayIso(new Date(ack.at)), PACE_ACK_DAYS);
+  if (today > until) return undefined;
+  const then = (ack.gapPct / 100) * p.eac;
+  const worse = p.level === "over" ? p.gap - then : then - p.gap;
+  if (worse >= Math.max(p.eac * PACE_ACK_WORSE_RATIO, PACE_GAP_WON)) return undefined;
+  return { ...ack, until };
+}
+
+function paceProfit(db: DemoDB, siteId: string, gap: number): PaceProfit | undefined {
+  if (!db.contracts.some((c) => c.siteId === siteId)) return undefined;
+  const f = siteFinancials(db, siteId);
+  const revenue = f.expectedProfit + f.eac;
+  const atPace = f.expectedProfit - gap;
+  const m = (v: number) => (revenue > 0 ? Math.round((v / revenue) * 1000) / 10 : 0);
+  return { now: f.expectedProfit, atPace, marginNow: m(f.expectedProfit), marginAtPace: m(atPace) };
+}
+
 export function laborPace(db: DemoDB, site: Site, today: string): LaborPace {
   const c = categoryBreakdown(db, site.id).find((x) => x.category === "labor")!;
   const progress = site.progressPct;
@@ -63,22 +106,33 @@ export function laborPace(db: DemoDB, site: Site, today: string): LaborPace {
   const projected = progress > 0 ? Math.round((c.incurred / progress) * 100) : 0;
   const gap = projected - c.eac;
   const base = { site, progress, progressAt, staleDays, budget: c.budget, incurred: c.incurred, remaining: c.remaining, eac: c.eac, perPct, projected, gap, suggestRemaining: Math.max(0, Math.round((projected - c.incurred) / 100_000) * 100_000) };
+  const judged = (level: "over" | "under" | "ok", text: string): LaborPace => {
+    const p = { ...base, level, text, profit: paceProfit(db, site.id, gap) };
+    const ack = activeAck(site.laborPaceAck, p, today);
+    return ack ? { ...p, ack } : p;
+  };
   if (site.status !== "active") return { ...base, level: "na", text: "진행 중인 현장만 봅니다" };
   if (progress < PACE_MIN_PROGRESS) return { ...base, level: "na", text: `공정률 ${PACE_MIN_PROGRESS}% 미만 — 속도로 보기에는 이릅니다` };
   if (c.incurred <= 0) return { ...base, level: "na", text: "들어온 노무비가 아직 없습니다" };
   if (staleDays !== undefined && staleDays > PACE_STALE_DAYS)
     return { ...base, level: "stale", text: `공정률을 ${staleDays}일 동안 바꾸거나 확인하지 않았습니다 — 공정률을 최신으로 고치면 속도가 맞게 나옵니다` };
   const tol = Math.max(c.eac * PACE_GAP_RATIO, PACE_GAP_WON);
-  if (gap >= tol) return { ...base, level: "over", text: `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(gap)} 많습니다` };
-  if (-gap >= tol) return { ...base, level: "under", text: `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(-gap)} 적습니다 (잔여예상이 넉넉하면 이익이 실제보다 작게 보입니다)` };
-  return { ...base, level: "ok", text: `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상과 비슷합니다` };
+  if (gap >= tol) return judged("over", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(gap)} 많습니다`);
+  if (-gap >= tol) return judged("under", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(-gap)} 적습니다 (잔여예상이 넉넉하면 이익이 실제보다 작게 보입니다)`);
+  return judged("ok", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상과 비슷합니다`);
 }
 
-/** 진행 중 현장 전체 (차이가 큰 순 · 볼 수 없는 현장은 뒤로) */
+/** 진행 중 현장 전체 (차이가 큰 순 · 그대로 두기로 한 현장은 같은 단계 안에서 뒤로 · 볼 수 없는 현장은 뒤로) */
 export function laborPaceAll(db: DemoDB, today: string): LaborPace[] {
   const rank: Record<PaceLevel, number> = { over: 0, under: 1, stale: 2, ok: 3, na: 4 };
   return db.sites
     .filter((s) => s.status === "active")
     .map((s) => laborPace(db, s, today))
-    .sort((a, b) => rank[a.level] - rank[b.level] || Math.abs(b.gap) - Math.abs(a.gap));
+    .sort((a, b) => rank[a.level] - rank[b.level] || Number(!!a.ack) - Number(!!b.ack) || Math.abs(b.gap) - Math.abs(a.gap));
+}
+
+/** 처리 대기 (D-101) — 노무비가 공정보다 빨리 나가는데 아무도 보지 않은 현장 · 공정률이 오래돼 속도를 볼 수 없는 현장 */
+export function laborPaceTodo(db: DemoDB, today: string): { over: LaborPace[]; stale: LaborPace[] } {
+  const all = laborPaceAll(db, today);
+  return { over: all.filter((p) => p.level === "over" && !p.ack), stale: all.filter((p) => p.level === "stale") };
 }

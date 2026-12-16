@@ -69,6 +69,8 @@ export interface Site {
   progressManual?: true;
   /** 공정률을 마지막으로 바꾸거나 확인한 시각 (D-100 노무비 속도 — 오래된 공정률로 경고하지 않게) */
   progressAt?: string;
+  /** 노무비 속도 알림을 이유를 적고 멈춤 (D-101) — 금액 없이 비율만 · 현장 직원·발주처에게는 보내지 않음 */
+  laborPaceAck?: LaborPaceAck;
   stages: SiteStage[];
   illustration: "logistics" | "office" | "civic";
   /** 출퇴근 확인용 현장 위치 (본사가 등록) */
@@ -1028,6 +1030,16 @@ export interface ProofEvent {
   evidence_link: string;
   status: ProofEventStatus;
   response_minutes?: number;
+}
+
+/** 노무비 속도 ‘이유 적고 그대로 두기’ (D-101) */
+export interface LaborPaceAck {
+  at: string;
+  by: string;
+  note: string;
+  level: "over" | "under";
+  /** 멈출 때의 차이 ÷ 노무 예상 (%, 소수 한 자리) — 이보다 더 나빠지면 다시 알린다 */
+  gapPct: number;
 }
 
 export interface ActivityLog {

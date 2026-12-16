@@ -13,6 +13,7 @@ import { uid } from "@/lib/domain/ids";
 import { laborEstimate, teamKey } from "@/lib/domain/labor";
 import { monthBounds } from "@/lib/domain/monthClose";
 import { statementSiteFor } from "@/lib/domain/payrollApply";
+import { laborPace, paceGapPct, PACE_ACK_DAYS } from "@/lib/domain/laborPace";
 import { CommandError, MAX_AMOUNT, MAX_CONTRACT, claimKey, cleanTeam, clone, teamError, log, nowIso, pastCalendarDate, requireSite, touch, validateAmount, type Ctx } from "./commands";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -277,6 +278,9 @@ export function updateForecast(db0: DemoDB, input: UpdateForecastInput, ctx: Ctx
   }
   const after = siteFinancials(db, input.siteId);
   const site = requireSite(db, input.siteId);
+  // 노무 잔여예상을 다시 잡았으면 ‘그대로 두기’는 끝 — 새 예상으로 다시 판단한다 (D-101)
+  const laborBefore = db0.forecasts.find((f) => f.siteId === input.siteId && f.category === "labor")?.remaining;
+  if (site.laborPaceAck && laborBefore !== input.remaining.labor) delete site.laborPaceAck;
   // 이익을 바꾼 재추정은 이력으로 남긴다 — 월 마감 ‘이달 예상이익을 바꾼 일’이 더해서 맞도록 (D-79)
   if (before.eac !== after.eac || closeout) {
     const change: ForecastChange = { id: uid("fc"), siteId: input.siteId, at, by: ctx.userId, note, eacBefore: before.eac, eacAfter: after.eac, ...(closeout ? { closeout: true as const } : {}) };
@@ -285,6 +289,48 @@ export function updateForecast(db0: DemoDB, input: UpdateForecastInput, ctx: Ctx
   log(db, ctx, "forecast", `${site.shortName} ${closeout ? "준공 원가 마감 — 잔여예상원가" : "잔여예상원가 재추정"} ${fmtEok(before.remaining)} → ${fmtEok(after.remaining)} · 예상 총원가 ${fmtEok(before.eac)} → ${fmtEok(after.eac)}`, input.siteId, `/sites/${input.siteId}`);
   touch(db, ctx);
   return { db, result: { before, after } };
+}
+
+// ───────────────────────── 노무비 속도 ‘그대로 두기’ (D-101) ─────────────────────────
+
+export interface SetLaborPaceAckInput {
+  siteId: string;
+  /** 그대로 두는 이유 (멈출 때 필수) */
+  note?: string;
+  /** true면 ‘다시 알리기’ */
+  clear?: boolean;
+  idempotencyKey?: string;
+}
+
+/**
+ * 노무비 속도 알림을 이유를 적고 멈춘다 / 다시 알린다.
+ * 단순 비례라 공정마다 노무 강도가 달라 틀릴 수 있으므로, 본 사람이 이유를 남기면 31일(또는 더 나빠질 때)까지 처리 대기·노란색을 멈춘다.
+ * 금액은 남기지 않고 차이 비율만 (현장 기록에 금액을 두지 않는 원칙).
+ */
+export function setLaborPaceAck(db0: DemoDB, input: SetLaborPaceAckInput, ctx: Ctx) {
+  const site0 = requireSite(db0, input.siteId);
+  if (input.clear === true) {
+    if (!site0.laborPaceAck) throw new CommandError("이미 알리고 있습니다. 화면을 새로고침해주세요.", "STATE");
+    const db = clone(db0);
+    claimKey(db, input.idempotencyKey);
+    const site = requireSite(db, input.siteId);
+    delete site.laborPaceAck;
+    log(db, ctx, "forecast", `${site.shortName} 노무비 속도 — 다시 알리기`, site.id, `/sites/${site.id}?tab=cost`);
+    touch(db, ctx);
+    return { db, result: { cleared: true } };
+  }
+  const note = (input.note ?? "").trim();
+  if (note.length < 2) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", { note: "그대로 두는 이유를 2자 이상 적어 주세요 (예: 앞 공정에 사람이 몰리는 구간)" });
+  if (note.length > 200) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", { note: "200자 이내" });
+  const p = laborPace(db0, site0, todayIso(ctx.now));
+  if (p.level !== "over" && p.level !== "under") throw new CommandError("지금은 그대로 둘 노무비 속도 알림이 없습니다. 화면을 새로고침해주세요.", "STATE");
+  const db = clone(db0);
+  claimKey(db, input.idempotencyKey);
+  const site = requireSite(db, input.siteId);
+  site.laborPaceAck = { at: nowIso(ctx), by: ctx.userId, note, level: p.level, gapPct: paceGapPct(p) };
+  log(db, ctx, "forecast", `${site.shortName} 노무비 속도 알림 ${PACE_ACK_DAYS}일 그대로 두기 — ${note}`, site.id, `/sites/${site.id}?tab=cost`);
+  touch(db, ctx);
+  return { db, result: { level: p.level } };
 }
 
 // ───────────────────────── 월 마감 노무 정산 (D-79) ─────────────────────────

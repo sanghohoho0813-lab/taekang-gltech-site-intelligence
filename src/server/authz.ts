@@ -310,7 +310,8 @@ export function viewFor(m: Member, db: DemoDB, now = new Date()): DemoDB {
       scope: "field",
       users,
       // 하자보증 본사 메모는 현장 휴대폰에 보내지 않는다 (D-70)
-      sites: db.sites.filter((s) => sites.has(s.id)).map((s) => (s.warranty ? { ...s, warranty: { months: s.warranty.months, ...(s.warranty.completedDate ? { completedDate: s.warranty.completedDate } : {}), setAt: "", setBy: "" } } : s)),
+      // 노무비 속도 ‘그대로 두기’ 메모·비율은 본사 판단 기록 — 현장 직원에게 보내지 않는다 (D-101)
+      sites: db.sites.filter((s) => sites.has(s.id)).map(({ laborPaceAck: _lp, ...s }) => (void _lp, s.warranty ? { ...s, warranty: { months: s.warranty.months, ...(s.warranty.completedDate ? { completedDate: s.warranty.completedDate } : {}), setAt: "", setBy: "" } } : s)),
       // 계산 엔진이 깨지지 않도록 금액 0의 빈 계약만 둔다 (현장 화면은 금액을 표시하지 않음)
       contracts: [...sites].map(zeroContract),
       costEntries: db.costEntries.filter((e) => e.createdBy === m.id && sites.has(e.siteId) && (e.date >= since || e.status === "pending")),
@@ -358,7 +359,7 @@ export function viewFor(m: Member, db: DemoDB, now = new Date()): DemoDB {
     // 자재 품목·설계 수량(내부 운영 정보)은 빼고 보낸다 (D-62)
     // 하자보증은 기간·준공일만 — 본사 메모·입력한 사람은 빼고 (D-70)
     // 출근 위치 범위(좌표·반경)는 내부 운영 정보 — 발주처에게 보내지 않는다 (D-77 리허설)
-    sites: db.sites.filter((s) => sites.has(s.id)).map(({ materials: _m, geo: _g, warranty, ...s }) => (void _m, void _g, warranty ? { ...s, warranty: { months: warranty.months, ...(warranty.completedDate ? { completedDate: warranty.completedDate } : {}), setAt: "", setBy: "" } } : s)),
+    sites: db.sites.filter((s) => sites.has(s.id)).map(({ materials: _m, geo: _g, laborPaceAck: _lp, warranty, ...s }) => (void _m, void _g, void _lp, warranty ? { ...s, warranty: { months: warranty.months, ...(warranty.completedDate ? { completedDate: warranty.completedDate } : {}), setAt: "", setBy: "" } } : s)),
     contracts: [...sites].map(zeroContract),
     // 작업지시 번호(내부)는 빼고, 보수 진행은 partnerRepairs로 단계·기한만 (D-68)
     partnerRequests: myRequests.map(({ linkedWorkOrderId: _w, ...r }) => (void _w, r)),
