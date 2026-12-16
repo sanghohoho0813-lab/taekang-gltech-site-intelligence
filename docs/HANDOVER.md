@@ -39,6 +39,7 @@
 | `SETUP_CODE` | 최초 설정 화면을 여는 코드 | 최초 설정 뒤에는 지워도 됩니다 |
 | `DB_POOL_MAX` | DB 연결 수 (선택) | 기본값으로 충분합니다 |
 | `VAPID_PUBLIC_KEY` · `VAPID_PRIVATE_KEY` · `VAPID_SUBJECT` | 휴대폰 알림 키 (**선택** · D-91부터는 넣지 않아도 대표가 ‘운영 관리 → 운영 설정 → 회사 휴대폰 알림 켜기’를 누르면 서버가 키를 만들어 DB에 보관 · 넣으면 이 값이 먼저 · `npm run vapid`로 생성) | 개인 키는 **서버 전용**. 다시 만들면 모든 직원이 알림을 다시 켜야 합니다. 없으면 알림만 꺼지고 나머지는 동작합니다 |
+| `BLOB_READ_WRITE_TOKEN` · `BLOB_STORE_ID` | 안내 영상(D-102)을 보관한 Vercel Blob 저장소 연결 (**선택** · Storage 탭에서 프로젝트에 연결하면 Vercel이 자동으로 넣음) | 읽기·쓰기 키는 **서버 전용**. 계정 이전 때는 새 Vercel에서 Blob 저장소(Public)를 만들고 영상 2개를 다시 올립니다. 없으면 안내 영상만 ‘준비 중’ |
 | `CRON_SECRET` | 매일 점검(아침 7시 30분) 예약 작업 비밀값 — 16자 이상 임의 문자열 (D-71) | **서버 전용**. Vercel이 예약 작업을 부를 때 자동으로 붙입니다. 없으면 하자보증 만료 알림·아침 알림이 가지 않습니다(위치 좌표 삭제는 평소처럼 명령 때 돎) |
 
 **배포 전 자동 점검**: `npx vercel env pull .env.preflight` → `node --env-file=.env.preflight scripts/preflight.mjs`.

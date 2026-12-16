@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
 /**
  * LIVE 운영 시작 흐름 — 빈 회사 → 계정·현장 등록 → 현장 첫 로그인·보고 → 공무 확인 → 대표 손익
@@ -1899,5 +1900,60 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
       }
       await ceo.context().close();
     }
+  });
+
+  test("안내 영상(D-102): 로그인 전 401 · 현장소장·발주처 403(주소 없음) · 대표: 저장소에 영상 없음 → 연결 안내 → 영상 올림 → ‘다시 확인’ → 원본 재생·목차로 건너뛰기·휴대폰용·내려받기 (서버가 Vercel 공식 라이브러리로 저장소 목록을 읽음 · 가짜 저장소)", async ({ browser, request }) => {
+    const MOCK = `http://127.0.0.1:${process.env.MOCK_BLOB_PORT ?? 3399}`;
+    const BLOB = "https://e2etest123.public.blob.vercel-storage.com";
+    const CLIP = readFileSync("tests/e2e/fixtures/guide-video-test.webm");
+    expect((await request.get("/api/guide-video")).status()).toBe(401);
+    for (const who of [FIELD, PARTNER]) {
+      const p = await login(browser, who.email, who.password);
+      const r = await p.request.get("/api/guide-video");
+      expect(r.status(), who.email).toBe(403);
+      expect(await r.text()).not.toContain("blob.vercel-storage");
+      await p.context().close();
+    }
+    await request.post(`${MOCK}/__state?files=0`);
+    const ceo = await login(browser, CEO.email, CEO.password);
+    // 브라우저가 받는 영상 파일은 합성 webm — 실제 Vercel Blob처럼 구간 요청(Range)에 206
+    await ceo.route(`${BLOB}/**`, (r) => {
+      const m = /bytes=(\d+)-(\d*)/.exec(r.request().headers()["range"] ?? "");
+      if (!m) return r.fulfill({ status: 200, headers: { "Content-Type": "video/webm", "Accept-Ranges": "bytes" }, body: CLIP });
+      const from = Number(m[1]);
+      const to = Math.min(m[2] ? Number(m[2]) : CLIP.length - 1, CLIP.length - 1);
+      return r.fulfill({ status: 206, headers: { "Content-Type": "video/webm", "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${to}/${CLIP.length}` }, body: CLIP.subarray(from, to + 1) });
+    });
+    await ceo.goto("/payroll");
+    await ceo.getByTestId("payroll-video-link").click();
+    await expect(ceo).toHaveURL(/\/payroll\/video$/);
+    // 저장소는 연결(키 있음)됐지만 영상 없음 → 대표에게 연결 안내
+    await expect(ceo.getByTestId("guide-video-status")).toHaveAttribute("data-status", "no_files");
+    await expect(ceo.getByTestId("guide-video-setup")).toContainText("저장소는 연결되었습니다");
+    await expect(ceo.getByTestId("guide-video-chapter").first()).toBeDisabled();
+    // 영상을 올린 뒤 ‘다시 확인’(15초에 한 번까지 새로 읽음)
+    await request.post(`${MOCK}/__state?files=1`);
+    await ceo.waitForTimeout(15_500);
+    await ceo.getByTestId("guide-video-recheck").click();
+    const video = ceo.getByTestId("guide-video");
+    await expect(video).toBeVisible();
+    await expect(video).toHaveAttribute("src", `${BLOB}/taekang_payroll_v3_1080p60.mp4`);
+    await expect(ceo.getByTestId("guide-video-setup")).toHaveCount(0);
+    await ceo.getByTestId("guide-video-chapter").nth(9).click();
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(216.4);
+    await expect(ceo.getByTestId("guide-video-now")).toContainText("지금 10. 지키는 원칙");
+    await ceo.getByTestId("guide-video-q-phone").click();
+    await expect(video).toHaveAttribute("src", `${BLOB}/taekang_payroll_v3_phone720p.mp4`);
+    await expect.poll(() => video.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeGreaterThanOrEqual(216.4);
+    await expect(ceo.getByTestId("guide-video-download-original")).toHaveAttribute("href", `${BLOB}/taekang_payroll_v3_1080p60.mp4?download=1`);
+    await expect(ceo.getByTestId("guide-video-download-phone")).toHaveAttribute("href", `${BLOB}/taekang_payroll_v3_phone720p.mp4?download=1`);
+    // 서버가 키를 붙여 저장소를 읽었다 (키가 틀린 요청 없음) · 응답에 키가 없다
+    const st = (await (await request.get(`${MOCK}/__state`)).json()) as { calls: number; badAuth: number };
+    expect(st.calls).toBeGreaterThanOrEqual(2);
+    expect(st.badAuth).toBe(0);
+    const api = await ceo.request.get("/api/guide-video");
+    expect(api.status()).toBe(200);
+    expect(await api.text()).not.toContain("vercel_blob_rw_");
+    await ceo.context().close();
   });
 });

@@ -7,7 +7,8 @@
  * 결정론적 계산 (AI 아님). 급여·세액 확정은 세무사 몫.
  */
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, CheckCircle2, Download, FileUp, Info, Lock, Printer, RotateCcw, ShieldCheck, Upload } from "lucide-react";
+import Link from "next/link";
+import { AlertTriangle, CheckCircle2, Download, FileUp, Info, Lock, MonitorPlay, Printer, RotateCcw, ShieldCheck, Upload } from "lucide-react";
 import { MetricTile } from "@/components/domain/Widgets";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Modal } from "@/components/ui/Modal";
@@ -95,6 +96,11 @@ export function PayrollBoard() {
         right={
           !draft && (
             <div className="no-print flex flex-wrap items-center gap-2">
+              {/* 안내 영상 (D-102) — 이 화면 사용법·새 기능 5분 영상 */}
+              <Link href="/payroll/video" className="press inline-flex h-9 items-center gap-1.5 rounded-full border border-line-strong bg-surface px-3 text-[0.82rem] font-semibold text-ink hover:bg-surface-2" data-testid="payroll-video-link">
+                <MonitorPlay size={16} className="text-theme-ink" aria-hidden />
+                안내 영상 5분
+              </Link>
               {list.length > 1 && (
                 <Segmented
                   label="달"

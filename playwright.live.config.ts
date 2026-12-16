@@ -10,6 +10,10 @@ import { randomBytes } from "node:crypto";
 const VAPID = webpush.generateVAPIDKeys();
 // 매일 점검 예약 작업 비밀값 — 실행마다 새로 (테스트 작업자 프로세스도 같은 값을 쓰도록 환경변수로 · D-71)
 process.env.E2E_CRON_SECRET ||= randomBytes(24).toString("hex");
+// 안내 영상(D-102) 시험 — 가짜 Vercel Blob API(tests/e2e-live/mock-blob-api.mjs)와 그 읽기·쓰기 키. 실행마다 새로
+process.env.E2E_BLOB_TOKEN ||= `vercel_blob_rw_e2estore_${randomBytes(12).toString("hex")}`;
+const MOCK_BLOB_PORT = Number(process.env.MOCK_BLOB_PORT ?? 3399);
+process.env.MOCK_BLOB_PORT = String(MOCK_BLOB_PORT);
 
 /**
  * LIVE 모드 E2E — 빈 PGlite DB로 서버를 새로 띄워 실제 운영 시작 흐름과 보안 경계를 검증한다.
@@ -31,11 +35,19 @@ export default defineConfig({
     timezoneId: "Asia/Seoul",
     trace: "retain-on-failure",
   },
-  webServer: {
-    // E2E_DATABASE_URL=postgres://… (빈 DB)이면 실제 Postgres로, 없으면 내장 PGlite로
-    command: `${process.env.E2E_DATABASE_URL ? "true" : `rm -rf ${DB_DIR}`} && NEXT_PUBLIC_DATA_MODE=live NEXT_DIST_DIR=.next-live DATABASE_URL=${process.env.E2E_DATABASE_URL ?? `pglite:./${DB_DIR}`} VAPID_PUBLIC_KEY=${VAPID.publicKey} VAPID_PRIVATE_KEY=${VAPID.privateKey} VAPID_SUBJECT=mailto:qa@taekang.test CRON_SECRET=${process.env.E2E_CRON_SECRET} STATE_CACHE_FREEZE=1 npx next start -p ${PORT} -H 127.0.0.1`,
-    url: `http://127.0.0.1:${PORT}/login`,
-    reuseExistingServer: false,
-    timeout: 120_000,
-  },
+  webServer: [
+    {
+      command: `node tests/e2e-live/mock-blob-api.mjs`,
+      url: `http://127.0.0.1:${MOCK_BLOB_PORT}/__state`,
+      reuseExistingServer: false,
+      timeout: 30_000,
+    },
+    {
+      // E2E_DATABASE_URL=postgres://… (빈 DB)이면 실제 Postgres로, 없으면 내장 PGlite로
+      command: `${process.env.E2E_DATABASE_URL ? "true" : `rm -rf ${DB_DIR}`} && NEXT_PUBLIC_DATA_MODE=live NEXT_DIST_DIR=.next-live DATABASE_URL=${process.env.E2E_DATABASE_URL ?? `pglite:./${DB_DIR}`} VAPID_PUBLIC_KEY=${VAPID.publicKey} VAPID_PRIVATE_KEY=${VAPID.privateKey} VAPID_SUBJECT=mailto:qa@taekang.test CRON_SECRET=${process.env.E2E_CRON_SECRET} BLOB_READ_WRITE_TOKEN=${process.env.E2E_BLOB_TOKEN} VERCEL_BLOB_API_URL=http://127.0.0.1:${MOCK_BLOB_PORT}/api/blob STATE_CACHE_FREEZE=1 npx next start -p ${PORT} -H 127.0.0.1`,
+      url: `http://127.0.0.1:${PORT}/login`,
+      reuseExistingServer: false,
+      timeout: 120_000,
+    },
+  ],
 });

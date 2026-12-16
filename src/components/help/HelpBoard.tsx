@@ -3,7 +3,7 @@
 /** 사용 안내 (계약 4단계 운영 매뉴얼) — 역할별 매뉴얼, 인쇄용. 현장 직원용은 큰 글씨 */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, Images, Printer } from "lucide-react";
+import { ChevronRight, Images, MonitorPlay, Printer } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { manualsFor, type Manual, type ManualId } from "@/lib/help/manuals";
 import { IS_LIVE } from "@/lib/mode";
@@ -49,6 +49,16 @@ export function HelpBoard() {
           <span className="min-w-0 flex-1">
             <span className={cx("block font-extrabold", role === "field" ? "text-[1.2rem]" : "text-[1rem]")}>그림 안내 1장</span>
             <span className={cx("block text-ink-2", role === "field" ? "text-[1.02rem]" : "text-[0.86rem]")}>{role === "field" ? "누르는 버튼을 그림으로 봐요" : "현장 직원에게 나눠 줄 휴대폰 사용법 — 실제 화면 그림 6개, A4 1장 인쇄"}</span>
+          </span>
+          <ChevronRight size={22} className="shrink-0 text-ink-3" aria-hidden />
+        </Link>
+      )}
+      {(role === "ceo" || role === "manager") && (
+        <Link href="/payroll/video" className="no-print press flex min-h-14 items-center gap-3 rounded-2xl border-2 border-line-strong bg-surface px-4 py-3" data-testid="help-video-link">
+          <MonitorPlay size={26} className="shrink-0 text-theme-ink" aria-hidden />
+          <span className="min-w-0 flex-1">
+            <span className="block text-[1rem] font-extrabold">안내 영상 — 노무비 명세서로 생긴 기능</span>
+            <span className="block text-[0.86rem] text-ink-2">5분 1초 · 장별 목차(몇 분 몇 초에 무슨 이야기) · 원본 그대로 보기·내려받기</span>
           </span>
           <ChevronRight size={22} className="shrink-0 text-ink-3" aria-hidden />
         </Link>
