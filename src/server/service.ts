@@ -22,6 +22,7 @@ import { createSeed } from "@/lib/data/seed";
 import { uid } from "@/lib/domain/ids";
 import { summarizeUa } from "@/lib/domain/device";
 import { hhmm } from "@/lib/domain/attendance";
+import { todayIso } from "@/lib/domain/format";
 import { getDb, type Tx } from "./sql";
 import { createAppVapid, deliver, hasEnvVapid, pushReadyFor, vapidFor, vapidSubject } from "./push";
 import { noticesFor, type Notice } from "@/lib/domain/notify";
@@ -158,7 +159,7 @@ export async function exportCompany(m: Member): Promise<{ filename: string; body
     null,
     1,
   );
-  const stamp = exportedAt.slice(0, 10).replace(/-/g, "");
+  const stamp = todayIso(new Date(exportedAt)).replace(/-/g, ""); // 한국 날짜 (새벽에 받은 백업이 전날 이름이 되지 않게)
   return { filename: `taekang_backup_${stamp}.json`, body };
 }
 

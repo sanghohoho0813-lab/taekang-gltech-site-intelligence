@@ -8,6 +8,7 @@
  * 화면(미리보기)과 명령(저장)이 같은 함수를 쓴다.
  */
 import type { CostEntry, DemoDB, LaborStatement, LaborStatementSite } from "./types";
+import { teamKey } from "./labor";
 
 const pad = (n: number) => String(n).padStart(2, "0");
 export function statementMonthBounds(month: string): { from: string; to: string } {
@@ -63,17 +64,36 @@ export interface ApplyPlanSite {
 
 const live = (e: CostEntry) => e.status === "active" || e.status === "pending";
 
+/** 그 현장에서 출력 기록상 외주 팀인 이름들 (명세서는 직영 일용직만 담으므로 외주 팀 몫은 비교에서 뺀다) */
+function subcontractTeams(db: Pick<DemoDB, "crewChecks">, siteId: string): Set<string> {
+  const kinds = new Map<string, string>();
+  for (const c of db.crewChecks ?? []) if (c.siteId === siteId) kinds.set(teamKey(c.team), c.kind);
+  return new Set([...kinds].filter(([, k]) => k === "subcontract").map(([t]) => t));
+}
+
+/**
+ * 명세서 반영 때 ‘이미 들어온 직영 노무비’로 센 원가인지 (D-103)
+ * — 그 달 날짜 · 정산이 아님 · 외주 팀 몫이 아님 · 명세서를 올리기 전에 들어온 것.
+ * 이런 대기 원가는 명세서가 이미 빼고 더했으므로 승인해야 맞다 (반려하면 명세서보다 적게 잡힘).
+ */
+export function countedByStatement(db: Pick<DemoDB, "crewChecks">, statementEntry: Pick<CostEntry, "createdAt" | "settle">, e: Pick<CostEntry, "siteId" | "category" | "date" | "createdAt" | "settle" | "team">): boolean {
+  const s = statementEntry.settle;
+  if (s?.basis !== "statement" || e.category !== "labor" || e.settle) return false;
+  const { from, to } = statementMonthBounds(s.month);
+  if (e.date < from || e.date > to || e.createdAt > statementEntry.createdAt) return false;
+  return !(e.team && subcontractTeams(db, e.siteId).has(teamKey(e.team)));
+}
+
 /** 그 현장·그 달에 이미 들어와 있는 직영 노무비와 내역 (이 달 명세서로 넣은 건은 뺀다) */
 export function enteredLabor(db: Pick<DemoDB, "costEntries" | "crewChecks">, siteId: string, month: string): Omit<ApplyPlanSite, "siteId" | "gross" | "add" | "over"> {
   const { from, to } = statementMonthBounds(month);
-  const kinds = new Map<string, string>();
-  for (const c of db.crewChecks ?? []) if (c.siteId === siteId) kinds.set(c.team.trim().toLowerCase(), c.kind);
+  const sub = subcontractTeams(db, siteId);
   const out: Omit<ApplyPlanSite, "siteId" | "gross" | "add" | "over"> = { before: 0, voidSettles: [], keptSettles: [], parts: { field: 0, office: 0, csv: 0, pending: 0, count: 0 } };
   for (const e of db.costEntries) {
     if (e.siteId !== siteId || e.category !== "labor" || !live(e)) continue;
     if (e.settle) {
       if (e.settle.month !== month || e.settle.basis === "statement") continue;
-      const subShare = (e.settle.teams ?? []).filter((t) => kinds.get(t.team.trim().toLowerCase()) === "subcontract").reduce((a, t) => a + t.amount, 0);
+      const subShare = (e.settle.teams ?? []).filter((t) => sub.has(teamKey(t.team))).reduce((a, t) => a + t.amount, 0);
       if (subShare > 0) {
         out.keptSettles.push({ id: e.id, amount: e.amount, subShare });
         out.before += e.amount - subShare;
@@ -83,6 +103,8 @@ export function enteredLabor(db: Pick<DemoDB, "costEntries" | "crewChecks">, sit
       continue;
     }
     if (e.date < from || e.date > to) continue;
+    // 외주 팀을 붙인 노무비는 명세서(직영 일용직) 밖 — 직영으로 세면 명세서가 그만큼 덜 더해 조용히 모자랐다 (D-103)
+    if (e.team && sub.has(teamKey(e.team))) continue;
     out.before += e.amount;
     out.parts.count++;
     if (e.status === "pending") out.parts.pending += e.amount;

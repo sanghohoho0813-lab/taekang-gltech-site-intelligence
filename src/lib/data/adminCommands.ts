@@ -12,6 +12,7 @@ import { stagesWeightedPct, syncStageDone } from "@/lib/domain/schedule";
 import { uid } from "@/lib/domain/ids";
 import { laborEstimate, teamKey } from "@/lib/domain/labor";
 import { monthBounds } from "@/lib/domain/monthClose";
+import { maskDigits } from "@/lib/domain/payroll";
 import { statementSiteFor } from "@/lib/domain/payrollApply";
 import { laborPace, paceGapPct, PACE_ACK_DAYS } from "@/lib/domain/laborPace";
 import { CommandError, MAX_AMOUNT, MAX_CONTRACT, claimKey, cleanTeam, clone, teamError, log, nowIso, pastCalendarDate, requireSite, touch, validateAmount, type Ctx } from "./commands";
@@ -279,7 +280,8 @@ export function updateForecast(db0: DemoDB, input: UpdateForecastInput, ctx: Ctx
   const after = siteFinancials(db, input.siteId);
   const site = requireSite(db, input.siteId);
   // 노무 잔여예상을 다시 잡았으면 ‘그대로 두기’는 끝 — 새 예상으로 다시 판단한다 (D-101)
-  const laborBefore = db0.forecasts.find((f) => f.siteId === input.siteId && f.category === "labor")?.remaining;
+  // 비교는 화면에 미리 채워 둔 값(지금 남은 잔여예상)과 — 저장된 잔여예상과 비교하면 노무를 손대지 않은 재추정(장비만 고침 등)도 ‘그대로 두기’를 지웠다 (D-103)
+  const laborBefore = before.categories.find((c) => c.category === "labor")?.remaining;
   if (site.laborPaceAck && laborBefore !== input.remaining.labor) delete site.laborPaceAck;
   // 이익을 바꾼 재추정은 이력으로 남긴다 — 월 마감 ‘이달 예상이익을 바꾼 일’이 더해서 맞도록 (D-79)
   if (before.eac !== after.eac || closeout) {
@@ -319,7 +321,8 @@ export function setLaborPaceAck(db0: DemoDB, input: SetLaborPaceAckInput, ctx: C
     touch(db, ctx);
     return { db, result: { cleared: true } };
   }
-  const note = (input.note ?? "").trim();
+  // 이유 칸에 전화번호·계좌 같은 긴 숫자를 적어도 기록에는 가려서 남긴다 (D-103)
+  const note = maskDigits((input.note ?? "").replace(/[\u0000-\u001f]/g, " ")).trim();
   if (note.length < 2) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", { note: "그대로 두는 이유를 2자 이상 적어 주세요 (예: 앞 공정에 사람이 몰리는 구간)" });
   if (note.length > 200) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", { note: "200자 이내" });
   const p = laborPace(db0, site0, todayIso(ctx.now));

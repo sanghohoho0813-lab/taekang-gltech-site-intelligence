@@ -191,11 +191,13 @@ describe("D-98 서버가 받는 값", () => {
     expect(c.sites[0]).not.toHaveProperty("names");
     expect(c.gross).toBe(d.gross);
   });
-  it("글자 칸에 주민번호·휴대폰 번호 모양이 있으면 받지 않는다", async () => {
+  it("글자 칸에 주민번호·휴대폰 번호 모양이 있으면 가려서 담고(D-103), 가려지지 않는 모양은 받지 않는다", async () => {
     const d = await sampleDraft();
-    const e1 = err(() => cleanStatementDraft({ ...d, sites: d.sites.map((s, i) => (i === 0 ? { ...s, name: "800101-1234567" } : s)) }));
+    const c = cleanStatementDraft({ ...d, sites: d.sites.map((s, i) => (i === 0 ? { ...s, name: "800101-1234567" } : s)), checks: [{ key: "gross", level: "warn", label: "010-1234-5678 확인" }] });
+    expect(JSON.stringify(c)).not.toMatch(/1234567|5678/);
+    const e1 = err(() => cleanStatementDraft({ ...d, sites: d.sites.map((s, i) => (i === 0 ? { ...s, name: "800101  -  1234567" } : s)) }));
     expect(e1.message).toContain("개인정보");
-    const e2 = err(() => cleanStatementDraft({ ...d, checks: [{ key: "gross", level: "warn", label: "010-1234-5678 확인" }] }));
+    const e2 = err(() => cleanStatementDraft({ ...d, checks: [{ key: "gross", level: "warn", label: "800101    -1234567 확인" }] }));
     expect(e2.code).toBe("VALIDATION");
     // 파일 이름의 번호는 가린다
     expect(cleanStatementDraft({ ...d, fileName: "홍길동_800101-1234567.xls" }).fileName).toBe("홍길동_******.xls");

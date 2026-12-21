@@ -106,7 +106,7 @@ export function UsageBoard() {
   );
 }
 
-const deviceCols = (d?: DeviceCheck) => (d ? [VERDICT_LABEL[deviceVerdict(d)], d.at.slice(0, 10), `${d.platform === "ios" ? "아이폰" : d.platform === "android" ? "안드로이드" : "기타"} · ${d.browser}`] : ["안 함", "", ""]);
+const deviceCols = (d?: DeviceCheck) => (d ? [VERDICT_LABEL[deviceVerdict(d)], todayIso(new Date(d.at)), `${d.platform === "ios" ? "아이폰" : d.platform === "android" ? "안드로이드" : "기타"} · ${d.browser}`] : ["안 함", "", ""]);
 
 /** 휴대폰 점검 결과 (계약 2단계 ③ 실기기 확인 근거 · D-46) */
 function DeviceLine({ device }: { device?: DeviceCheck }) {

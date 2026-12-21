@@ -113,7 +113,7 @@ describe("D-102 저장소 연결 · 찾은 결과 기억", () => {
     expect(blobConnection()).toBe("oidc");
   });
 
-  it("영상을 찾으면 10분 동안 다시 묻지 않음 · ‘다시 확인’은 15초 지나야 새로 읽음", async () => {
+  it("영상을 찾으면 10분 동안 다시 묻지 않음 · 찾은 뒤에는 ‘다시 확인’도 기억을 씀 (D-103 — 목록 읽기 한도 보호)", async () => {
     let calls = 0;
     const lister = async () => {
       calls++;
@@ -123,12 +123,10 @@ describe("D-102 저장소 연결 · 찾은 결과 기억", () => {
     expect((await findGuideVideo({ lister, now: t0 })).status).toBe("ready");
     expect((await findGuideVideo({ lister, now: t0 + 5 * 60_000 })).status).toBe("ready");
     expect(calls).toBe(1);
-    await findGuideVideo({ lister, now: t0 + 5 * 60_000, refresh: true });
+    for (let i = 0; i < 20; i++) await findGuideVideo({ lister, now: t0 + 5 * 60_000 + i * 10_000, refresh: true });
+    expect(calls).toBe(1);
+    await findGuideVideo({ lister, now: t0 + 11 * 60_000 });
     expect(calls).toBe(2);
-    await findGuideVideo({ lister, now: t0 + 5 * 60_000 + 10_000, refresh: true });
-    expect(calls).toBe(2);
-    await findGuideVideo({ lister, now: t0 + 16 * 60_000 });
-    expect(calls).toBe(3);
   });
 
   it("영상이 없으면 1분만 기억 (올린 뒤 곧 보이게)", async () => {
@@ -139,6 +137,22 @@ describe("D-102 저장소 연결 · 찾은 결과 기억", () => {
     files = [blob("taekang_payroll_v3_phone720p.mp4")];
     expect((await findGuideVideo({ lister, now: t0 + 30_000 })).status).toBe("no_files");
     expect((await findGuideVideo({ lister, now: t0 + 61_000 })).status).toBe("ready");
+  });
+
+  it("영상이 아직 없을 때 ‘다시 확인’은 15초 지나면 새로 읽음 (올린 직후 바로 보이게)", async () => {
+    let files: BlobEntry[] = [];
+    let calls = 0;
+    const lister = async () => {
+      calls++;
+      return files;
+    };
+    const t0 = 3_000_000;
+    expect((await findGuideVideo({ lister, now: t0 })).status).toBe("no_files");
+    files = [blob("taekang_payroll_v3_phone720p.mp4")];
+    expect((await findGuideVideo({ lister, now: t0 + 10_000, refresh: true })).status).toBe("no_files");
+    expect(calls).toBe(1);
+    expect((await findGuideVideo({ lister, now: t0 + 16_000, refresh: true })).status).toBe("ready");
+    expect(calls).toBe(2);
   });
 
   it("저장소 오류: 화면에는 일반 안내만 (키·주소·원래 오류 글은 내보내지 않음)", async () => {

@@ -8,10 +8,10 @@
  * 같은 달을 다시 올리면 앞 명세서로 넣은 노무비를 무효로 하고 새로 맞춘다. 취소하면 넣은 노무비를 무효로 하고, 명세서가 대신했던 노무 정산을 되살린다.
  */
 import type { CostEntry, DemoDB, LaborStatement, LaborStatementDraft, LaborStatementSite, PayCheck } from "@/lib/domain/types";
-import { fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { laborEstimate } from "@/lib/domain/labor";
-import { cleanFileName } from "@/lib/domain/payroll";
+import { cleanFileName, maskDigits } from "@/lib/domain/payroll";
 import { activeStatement, statementApplyPlan, statementMonthBounds } from "@/lib/domain/payrollApply";
 import { CommandError, MAX_AMOUNT, claimKey, clone, log, nowIso, touch, type Ctx } from "./commands";
 
@@ -19,25 +19,56 @@ const MAX_SITES = 60;
 const MAX_PEOPLE = 5_000;
 const MAX_MANDAYS = 200_000;
 const MAX_RATE = 5_000_000;
-/** 글자 칸에 있으면 안 되는 것 — 주민등록번호·휴대폰 번호 모양 */
+/** 글자 칸에 있으면 안 되는 것 — 주민등록번호·휴대폰 번호 모양 (가린 뒤에도 남으면 받지 않는다) */
 const PII = [/\d{6}\s*-\s*[1-8]\d{6}/, /\b\d{6}[1-8]\d{6}\b/, /01[016789][-\s.]?\d{3,4}[-\s.]?\d{4}/];
 
+/** 어느 칸이 틀렸는지 사람이 읽을 수 있게 — 화면에 그대로 보인다 */
+const LABEL: Record<string, string> = {
+  gross: "지급액",
+  net: "실지급액",
+  nontax: "비과세",
+  deductTotal: "공제 합계",
+  deductions: "공제액",
+  people: "사람 수",
+  manDays: "공수",
+  rate: "단가",
+  rows: "줄 수",
+  dayCount: "출력 일수",
+};
+const labelOf = (field: string) => LABEL[field.split(".").pop() ?? ""] ?? "";
 const bad = (field: string): never => {
   throw new CommandError("명세서 집계 형식이 맞지 않습니다. 화면을 새로 고친 뒤 다시 올려 주세요.", "VALIDATION", { statement: field });
 };
-const int = (v: unknown, field: string, max: number): number => (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= max ? v : bad(field));
-const dec = (v: unknown, field: string, max: number): number => (typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= max ? Math.round(v * 10) / 10 : bad(field));
+/** 숫자 칸 — 마이너스·너무 큰 값은 어느 칸인지 말해 준다 (그 밖의 형식 오류는 bad) */
+const num = (v: unknown, field: string, max: number): number => {
+  if (typeof v !== "number" || !Number.isFinite(v)) return bad(field);
+  const l = labelOf(field);
+  if (v < 0) throw new CommandError(`명세서의 ${l || "숫자"}에 마이너스 값이 있습니다. 세무사 사무실 명세서에서 마이너스(환급·정정) 줄을 확인한 뒤, 정정된 명세서로 올려 주세요.`, "VALIDATION", { statement: field });
+  if (v > max) throw new CommandError(`명세서의 ${l || "숫자"}가 너무 큽니다. 노무비 명세서가 맞는지 확인해 주세요.`, "VALIDATION", { statement: field });
+  return v;
+};
+const int = (v: unknown, field: string, max: number): number => {
+  const n = num(v, field, max);
+  return Number.isInteger(n) ? n : bad(field);
+};
+const dec = (v: unknown, field: string, max: number): number => Math.round(num(v, field, max) * 10) / 10;
 const text = (v: unknown, field: string, max: number, required = false): string => {
   if (v === undefined || v === null) return required ? bad(field) : "";
   if (typeof v !== "string") return bad(field);
-  const s = v.replace(/[\u0000-\u001f]/g, " ").trim().slice(0, max);
+  const s = maskDigits(v.replace(/[\u0000-\u001f]/g, " ")).trim().slice(0, max);
   if (required && !s) return bad(field);
   if (PII.some((re) => re.test(s))) throw new CommandError("개인정보(주민번호·전화번호)로 보이는 글자가 들어 있어 받지 않았습니다. 명세서는 집계만 올립니다.", "VALIDATION", { statement: field });
   return s;
 };
 const arr = (v: unknown, field: string, max: number): unknown[] => (Array.isArray(v) && v.length <= max ? v : bad(field));
 const obj = (v: unknown, field: string): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : bad(field));
-const iso = (v: unknown, field: string): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : v === "" || v === undefined ? "" : bad(field));
+const iso = (v: unknown, field: string): string => {
+  if (v === "" || v === undefined) return "";
+  // 모양뿐 아니라 실제 있는 날짜인지 (2026-13-45 같은 값은 받지 않음)
+  const t = typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T00:00:00Z`) : NaN;
+  if (Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === v) return v as string;
+  return bad(field);
+};
 
 /** 받은 집계를 정해진 칸만 다시 만들어 담는다 (그 밖의 값은 버린다) */
 export function cleanStatementDraft(raw: unknown): LaborStatementDraft {
@@ -46,6 +77,8 @@ export function cleanStatementDraft(raw: unknown): LaborStatementDraft {
   const mb = statementMonthBounds(month);
   const d = obj(o.deductions, "deductions");
   const q = obj(o.quality, "quality");
+  if (Array.isArray(o.sites) && o.sites.length > MAX_SITES)
+    throw new CommandError(`명세서의 현장(시트)이 ${MAX_SITES}곳을 넘습니다. 한 달 명세서가 맞는지 확인하고, 맞다면 미래AI랩에 알려 주세요.`, "VALIDATION", { statement: "sites" });
   const sites = arr(o.sites, "sites", MAX_SITES).map((x, i): LaborStatementSite => {
     const s = obj(x, `sites.${i}`);
     const seenDay = new Set<number>();
@@ -95,10 +128,19 @@ export function cleanStatementDraft(raw: unknown): LaborStatementDraft {
     const detail = text(c.detail, "checks.detail", 200);
     return { key, level, label: text(c.label, "checks.label", 120, true), ...(detail ? { detail } : {}) };
   });
+  const from = iso(o.from, "from") || mb.from;
+  const to = iso(o.to, "to") || mb.to;
+  // 명세서 기간이 고른 달을 벗어나면 받지 않는다 — 다른 달 파일을 이 달로 올리는 것을 막는다 (D-103)
+  if (from < mb.from || to > mb.to || from > to)
+    throw new CommandError(
+      `명세서 기간(${fmtDate(from)}~${fmtDate(to)})이 ${Number(month.slice(5))}월과 다릅니다. 어느 달 명세서인지 확인하고, 기간과 같은 달로 골라 올려 주세요.`,
+      "VALIDATION",
+      { statement: "month" },
+    );
   const out: LaborStatementDraft = {
     month,
-    from: iso(o.from, "from") || mb.from,
-    to: iso(o.to, "to") || mb.to,
+    from,
+    to,
     // 파일 이름은 번호 묶음을 먼저 가린 뒤 본다 (‘홍길동_800101-…xls’ 같은 이름도 받되 번호는 남기지 않음)
     fileName: text(cleanFileName(typeof o.fileName === "string" ? o.fileName : bad("fileName")), "fileName", 80),
     people: int(o.people, "people", MAX_PEOPLE),
@@ -138,7 +180,28 @@ export interface ImportLaborStatementInput {
 }
 
 const live = (e: CostEntry) => e.status === "active" || e.status === "pending";
+/** 쓰지 않게 된 명세서(바뀜·취소)는 날짜별·직종별·단가별 표를 버리고 합계만 남긴다 — 보고서는 쓰는 중인 명세서만 보므로 기록 목록에는 지장이 없고, 저장 크기가 끝없이 늘지 않는다 (D-103) */
+const keepTotalsOnly = (st: LaborStatement) => {
+  st.sites = st.sites.map((x) => ({ ...x, days: [], jobs: [], rates: [] }));
+};
 const mOf = (month: string) => Number(month.slice(5));
+
+/** 명세서가 대신해 무효로 했던 노무 정산을 되살린다 (취소·다시 올림 공통) — 그 사이 같은 현장·같은 달 정산이 새로 들어왔으면 두지 않는다 */
+function restoreSettles(db: DemoDB, ids: string[]): number {
+  let restored = 0;
+  for (const sid of ids) {
+    const e = db.costEntries.find((x) => x.id === sid);
+    if (!e || e.status !== "voided" || e.voidReason !== "노무비 명세서로 바꿈") continue;
+    const other = db.costEntries.some((x) => x.id !== e.id && x.siteId === e.siteId && x.settle?.month === e.settle?.month && live(x));
+    if (other) continue;
+    e.status = "active";
+    delete e.voidedAt;
+    delete e.voidedBy;
+    delete e.voidReason;
+    restored++;
+  }
+  return restored;
+}
 
 export function importLaborStatement(db0: DemoDB, input: ImportLaborStatementInput, ctx: Ctx) {
   if (input?.idempotencyKey && db0.idempotencyKeys.includes(input.idempotencyKey)) throw new CommandError("이미 저장된 요청입니다. (중복 저장 방지)", "DUPLICATE");
@@ -156,7 +219,7 @@ export function importLaborStatement(db0: DemoDB, input: ImportLaborStatementInp
     if (s.apply && site.startDate > to) throw new CommandError(`${site.shortName}은 ${m}월에 아직 착공 전입니다. 연결한 현장을 확인해 주세요.`, "STATE", { sites: s.code || s.name });
   }
   const prev = activeStatement(db0, d.month);
-  if (prev && input.replace !== true) throw new CommandError(`${m}월 명세서가 이미 있습니다 (${prev.at.slice(0, 10)} 올림). 바꾸려면 ‘새 명세서로 바꾸기’를 고르세요.`, "DUPLICATE");
+  if (prev && input.replace !== true) throw new CommandError(`${m}월 명세서가 이미 있습니다 (${fmtDate(prev.at)} 올림). 바꾸려면 ‘새 명세서로 바꾸기’를 고르세요.`, "DUPLICATE");
 
   const db = clone(db0);
   claimKey(db, input.idempotencyKey);
@@ -168,20 +231,22 @@ export function importLaborStatement(db0: DemoDB, input: ImportLaborStatementInp
     e.voidedBy = ctx.userId;
     e.voidReason = reason;
   };
-  let carried: string[] = [];
   if (prev) {
     const p = db.laborStatements!.find((x) => x.id === prev.id)!;
     p.replacedAt = at;
     p.replacedBy = ctx.userId;
+    keepTotalsOnly(p);
     for (const eid of p.entryIds) {
       const e = db.costEntries.find((x) => x.id === eid);
       if (e && live(e)) voidIt(e, "노무비 명세서 다시 올림");
     }
-    carried = p.voidedSettleIds ?? [];
+    // 앞 명세서가 대신했던 노무 정산은 먼저 되살린다 — 새 명세서가 그 현장을 덮으면 아래 계획이 다시 무효로 한다.
+    // 예전에는 무효 목록을 그대로 넘겨, 새 명세서에서 빼거나 다른 현장에 연결한 현장의 노무 정산이 사라졌다 (D-103)
+    restoreSettles(db, p.voidedSettleIds ?? []);
   }
   const plan = statementApplyPlan(db, d.month, d.sites);
   const entryIds: string[] = [];
-  const voidedSettleIds = [...carried];
+  const voidedSettleIds: string[] = [];
   let added = 0;
   let over = 0;
   for (const pl of plan) {
@@ -253,20 +318,10 @@ export function removeLaborStatement(db0: DemoDB, input: { statementId: string }
     }
   }
   // 명세서가 대신했던 노무 정산을 되살린다 — 그 사이 같은 현장·같은 달 정산이 새로 들어왔으면 두지 않는다
-  let restored = 0;
-  for (const sid of st.voidedSettleIds ?? []) {
-    const e = db.costEntries.find((x) => x.id === sid);
-    if (!e || e.status !== "voided" || e.voidReason !== "노무비 명세서로 바꿈") continue;
-    const other = db.costEntries.some((x) => x.id !== e.id && x.siteId === e.siteId && x.settle?.month === e.settle?.month && live(x));
-    if (other) continue;
-    e.status = "active";
-    delete e.voidedAt;
-    delete e.voidedBy;
-    delete e.voidReason;
-    restored++;
-  }
+  const restored = restoreSettles(db, st.voidedSettleIds ?? []);
   st.undoneAt = at;
   st.undoneBy = ctx.userId;
+  keepTotalsOnly(st);
   log(db, ctx, "payroll", `${mOf(st.month)}월 노무비 명세서 취소 — 넣은 노무비 ${voided}건 무효${restored ? ` · 노무 정산 ${restored}건 되살림` : ""}`, undefined, "/payroll");
   touch(db, ctx);
   return { db, result: { voided, restored } };

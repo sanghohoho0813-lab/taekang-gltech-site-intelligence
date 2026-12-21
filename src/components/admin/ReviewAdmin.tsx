@@ -13,6 +13,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { MoneyField, toWon, wonText } from "./inputs";
 import { settledLaborFor } from "@/lib/domain/monthClose";
+import { countedByStatement } from "@/lib/domain/payrollApply";
 import { guessTeam, siteTeams, teamRate } from "@/lib/domain/labor";
 import { TeamInput } from "@/components/domain/TeamInput";
 import { ClosedMonthHint } from "@/components/domain/ClosedMonthHint";
@@ -95,6 +96,21 @@ function SettledHint({ db, e }: { db: DemoDB; e: CostEntry }) {
   const s = settledLaborFor(db, e);
   if (!s?.settle) return null;
   const m = Number(s.settle.month.slice(5));
+  // 노무비 명세서로 맞춘 달 (D-103) — 명세서를 올리기 전에 들어온 이 원가는 명세서가 이미 빼고 더했다: 승인해야 맞다.
+  // 예전에는 ‘반려하라’고 안내해, 따르면 명세서보다 적게 잡혔다 (명세서 2.5백만 · 대기 2백만 반려 → 50만만 남음)
+  if (s.settle.basis === "statement") {
+    if (countedByStatement(db, s, e))
+      return (
+        <p className="mt-1 rounded-md bg-info-bg px-2 py-1 text-[0.76rem] font-semibold text-ink" data-testid="review-statement-counted">
+          이 노무비는 {m}월 노무비 명세서({fmtDate(s.createdAt)} 올림)에 이미 들어 있는 것으로 계산했습니다 — 명세서가 이 금액을 빼고 모자란 만큼만 더했습니다. 맞는 금액이면 승인하세요. 반려하면 그만큼 명세서 지급액보다 적게 잡힙니다.
+        </p>
+      );
+    return (
+      <p className="mt-1 rounded-md bg-warn-bg px-2 py-1 text-[0.76rem] font-semibold text-ink" data-testid="review-settled-hint">
+        이 노무비 발생일은 {fmtDate(e.date)}입니다. 이 현장 {m}월 노무비는 {fmtDate(s.createdAt)}에 올린 노무비 명세서로 이미 맞췄습니다. 명세서에 들어 있는 직영 노무비라면 두 번 들어갑니다 — 반려하세요. 명세서 밖 노무비(외주 팀 몫 등)면 팀을 붙여 승인하세요.
+      </p>
+    );
+  }
   return (
     <p className="mt-1 rounded-md bg-warn-bg px-2 py-1 text-[0.76rem] font-semibold text-ink" data-testid="review-settled-hint">
       이 노무비 발생일은 {fmtDate(e.date)}입니다. 이 현장 {m}월 노무는 이미 정산했습니다 ({fmtMan(s.amount)} · {fmtDate(s.createdAt)} 입력). {m}월 몫 노무비라면 정산과 두 번 들어갑니다 — 반려하거나, {s.settle.teams?.length ? "정산 건을 되돌린 뒤 다시 넣으세요 (팀별 정산은 금액을 고칠 수 없음)" : "정산 건 금액을 고치세요"}.

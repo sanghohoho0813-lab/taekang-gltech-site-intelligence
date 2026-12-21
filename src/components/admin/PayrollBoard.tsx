@@ -19,10 +19,10 @@ import { run } from "@/lib/data/store";
 import { CommandError } from "@/lib/data/commands";
 import { downloadBytes, downloadCsv } from "@/lib/browser/download";
 import { toCsv } from "@/lib/domain/csv";
-import { fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { previousMonth } from "@/lib/domain/monthClose";
-import { MAX_PAYROLL_BYTES, PayrollError, parsePayroll, readPayrollFile, suggestSite, summarizePayroll, weekdayOf } from "@/lib/domain/payroll";
+import { MAX_PAYROLL_BYTES, PayrollError, STRONG_NAME_MATCH, parsePayroll, readPayrollFile, retimeStatement, suggestSite, summarizePayroll, weekdayOf } from "@/lib/domain/payroll";
 import { activeStatement, activeStatements, monthIsClosed, rememberedSiteCodes, statementApplyPlan, statementMonthBounds, type ApplyPlanSite } from "@/lib/domain/payrollApply";
 import { CROSS_LABEL, statementCsvRows, statementReport, type ReportSite, type StatementReport } from "@/lib/domain/payrollReport";
 import { demoSampleXml, nextSampleMonth } from "@/lib/domain/payrollSample";
@@ -40,9 +40,15 @@ interface Draft {
   skipped: string[];
   summary: LaborStatementDraft;
   month: string;
+  /** 파일에서 읽은 달 (못 찾으면 "") · 파일에 기간(시작·끝 날짜)이 적혀 있었는지 (D-103) */
+  fileMonth: string;
+  periodInFile: boolean;
   /** 명세서 현장별 연결 — 빈 값은 ‘현장에 넣지 않음’ */
   links: { siteId: string; apply: boolean; why: string }[];
 }
+
+/** 상호 비교용 — 띄어쓰기·(주)·주식회사 빼고 */
+const normCompany = (s: string) => s.replace(/\s+/g, "").replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, "").toLowerCase();
 
 export function PayrollBoard() {
   const { db } = useMe();
@@ -69,14 +75,19 @@ export function PayrollBoard() {
       // 이름이 든 명세(parsed)는 여기서만 쓰고 버린다 — 화면 상태에는 집계만 남긴다
       const summary = summarizePayroll(parsed, fileName);
       const remembered = rememberedSiteCodes(db);
-      // 그 달에 시작한 현장만 (시작 전 달에는 원가를 넣을 수 없음 — 서버도 거절)
-      const monthEnd = /^\d{4}-\d{2}$/.test(summary.month) ? statementMonthBounds(summary.month).to : "9999-12-31";
+      const month = summary.month || previousMonth(today);
+      // 이름으로 추천하는 현장은 그 달에 시작한 현장만 (시작 전 달에는 원가를 넣을 수 없음 — 서버도 거절)
+      const monthEnd = statementMonthBounds(month).to;
       const candidates = db.sites.filter((x) => x.startDate <= monthEnd);
       const links = summary.sites.map((s) => {
-        const sg = suggestSite(s, candidates, remembered);
-        return { siteId: sg.siteId ?? "", apply: !!sg.siteId, why: sg.why };
+        const sg = suggestSite(s, candidates, remembered, month);
+        // ‘원가에 맞추기’를 미리 켜는 것은 지난번에 연결한 현장·이름이 거의 같은 현장만 — 비슷한 이름은 사람이 체크 (D-103: 새 현장이 비슷한 이름의 준공 현장에 들어갈 뻔)
+        // 지난번에 일부러 ‘현장에 넣지 않음’으로 둔 시트는 이름이 같아도 미리 켜지 않는다
+        const skippedBefore = !!s.code && remembered.get(s.code) === "";
+        const sure = sg.why === "remembered" || (sg.why === "name" && !skippedBefore && (sg.score ?? 0) >= STRONG_NAME_MATCH);
+        return { siteId: sg.siteId ?? "", apply: !!sg.siteId && sure && s.gross > 0, why: sg.why };
       });
-      setDraft({ fileName, company: parsed.company, skipped: parsed.skipped, summary, month: summary.month || previousMonth(today), links });
+      setDraft({ fileName, company: parsed.company, skipped: parsed.skipped, summary, month, fileMonth: summary.month, periodInFile: !!parsed.periodInFile, links });
     } catch (e) {
       setReadError(e instanceof PayrollError || e instanceof XlsxError ? e.message : "명세서를 읽지 못했습니다. 세무사 사무실에서 받은 파일을 그대로 올려 주세요.");
     } finally {
@@ -250,7 +261,8 @@ function Intro({ onFile, busy, trySample, downloadSample, month }: { onFile: (f:
 // ───────────────────────── 미리보기 ─────────────────────────
 
 function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Draft; setDraft: (d: Draft | null) => void; onDone: (month: string) => void; toast: ReturnType<typeof useToast> }) {
-  const s = draft.summary;
+  // 기간이 적히지 않은 파일에서 달을 고치면 기간·주말 공수를 고른 달로 다시 센다 (D-103)
+  const s = draft.periodInFile ? draft.summary : retimeStatement(draft.summary, draft.month);
   const [busy, setBusy] = useState(false);
   const [showJson, setShowJson] = useState(false);
   const [key] = useState(() => uid("idem"));
@@ -259,6 +271,14 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
   const ended = monthOk && statementMonthBounds(draft.month).to < today;
   const existing = monthOk ? activeStatement(db, draft.month) : undefined;
   const closed = monthOk && monthIsClosed(db, draft.month);
+  // 달 확인 (D-103) — 파일 기간과 다른 달로는 못 올림(서버도 거절) · 달을 못 찾았거나 바꿨으면 알림
+  const periodClash = monthOk && draft.periodInFile && (s.from.slice(0, 7) !== draft.month || s.to.slice(0, 7) !== draft.month);
+  const monthGuessed = !draft.fileMonth;
+  const monthChanged = !!draft.fileMonth && draft.fileMonth !== draft.month && !periodClash;
+  const monthBounds = monthOk ? statementMonthBounds(draft.month) : undefined;
+  const companyClash = !!draft.company && !!db.company?.name && normCompany(draft.company) !== normCompany(db.company.name);
+  // 이미 올린 명세서와 지급액·공수·사람이 모두 같으면 같은 파일일 수 있다 (12월 것을 올린다며 11월 파일을 다시 고른 경우)
+  const sameAs = activeStatements(db).find((x) => x.gross === s.gross && x.manDays === s.manDays && x.people === s.people);
   const sites = s.sites.map((x, i) => ({ ...x, siteId: draft.links[i].siteId || undefined, apply: draft.links[i].siteId ? draft.links[i].apply : undefined }));
   const plan = monthOk ? statementApplyPlan(db, draft.month, sites) : [];
   const planOf = (siteId?: string) => plan.find((p) => p.siteId === siteId);
@@ -275,8 +295,11 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
   const payload: LaborStatementDraft = { ...s, month: draft.month, sites };
   const sentJson = showJson ? JSON.stringify(payload, null, 1) : "";
   const warns = s.checks.filter((c) => c.level === "warn");
-  const options = db.sites.filter((x) => x.startDate <= (monthOk ? statementMonthBounds(draft.month).to : "9999"));
+  // 목록에는 모든 현장 — 착공일이 이 달 뒤인 현장은 연결만 되고 원가에는 못 넣는다 (D-103: 목록에서 말없이 빠져 ‘현장이 안 보인다’는 혼란)
+  const notStarted = (siteId: string) => !!monthBounds && (db.sites.find((x) => x.id === siteId)?.startDate ?? "") > monthBounds.to;
+  const options = db.sites;
   const setLink = (i: number, patch: Partial<Draft["links"][number]>) => setDraft({ ...draft, links: draft.links.map((l, k) => (k === i ? { ...l, ...patch } : l)) });
+  const blocked = !monthOk || !ended || dupLink || periodClash || draft.links.some((l) => l.siteId && l.apply && notStarted(l.siteId));
 
   const submit = async () => {
     setBusy(true);
@@ -303,7 +326,8 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
           sub={
             <span className="break-all">
               {draft.fileName}
-              {draft.company ? ` · 상호 ${draft.company}` : ""} · 아직 저장하지 않았습니다
+              {draft.company ? ` · 상호 ${draft.company}` : ""}
+              {draft.periodInFile && s.from && s.to ? ` · 명세서 기간 ${fmtDate(s.from)}~${fmtDate(s.to)}` : ""} · 아직 저장하지 않았습니다
             </span>
           }
           right={
@@ -387,26 +411,49 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
                     </td>
                     <td className="num whitespace-nowrap px-3 py-2.5 text-right font-semibold">{fmtMan(x.gross)}</td>
                     <td className="px-3 py-2.5">
-                      <select className={cx(inputCls, "h-9 min-w-[11rem] py-1")} value={l.siteId} onChange={(e) => setLink(i, { siteId: e.target.value, apply: !!e.target.value, why: "picked" })} data-testid="payroll-site-select" aria-label={`${x.name} — 우리 현장`}>
+                      <select className={cx(inputCls, "h-9 min-w-[11rem] py-1")} value={l.siteId} onChange={(e) => setLink(i, { siteId: e.target.value, apply: !!e.target.value && !notStarted(e.target.value) && x.gross > 0, why: "picked" })} data-testid="payroll-site-select" aria-label={`${x.name} — 우리 현장`}>
                         <option value="">현장에 넣지 않음</option>
                         {options.map((o) => (
                           <option key={o.id} value={o.id}>
                             {o.shortName}
                             {o.status === "completed" ? " (준공)" : ""}
+                            {notStarted(o.id) ? ` (착공 ${fmtDate(o.startDate)} — 이 달 원가 못 넣음)` : ""}
                           </option>
                         ))}
                       </select>
-                      <span className="mt-0.5 block text-[0.72rem] text-ink-3">{l.why === "remembered" ? "지난 명세서에서 연결한 현장" : l.why === "name" ? "이름이 비슷한 현장 (확인하세요)" : l.why === "hq" ? "본사 — 현장 원가 아님" : l.why === "none" ? "비슷한 현장 없음" : ""}</span>
+                      <span className="mt-0.5 block text-[0.72rem] text-ink-3" data-testid="payroll-why" data-why={l.why}>
+                        {l.why === "remembered"
+                          ? "지난 명세서에서 연결한 현장"
+                          : l.why === "name"
+                            ? l.apply
+                              ? "이름이 같은 현장 (확인하세요)"
+                              : "이름이 비슷해 골라 두었습니다 — 맞는 현장이면 ‘맞추기’에 체크하세요"
+                            : l.why === "hq"
+                              ? "본사 — 현장 원가 아님"
+                              : l.why === "skipped"
+                                ? "지난번에 ‘현장에 넣지 않음’으로 둔 현장 — 그 뒤 등록한 현장이 있으면 골라 주세요"
+                                : l.why === "none"
+                                  ? "비슷한 현장 없음 — 목록에서 골라 주세요"
+                                  : ""}
+                      </span>
                     </td>
                     <td className="px-3 py-2.5">
                       {l.siteId ? (
                         <>
                           <label className="flex items-center gap-2 font-semibold">
-                            <input type="checkbox" checked={l.apply} onChange={(e) => setLink(i, { apply: e.target.checked })} data-testid="payroll-apply" />
+                            <input type="checkbox" checked={l.apply} disabled={notStarted(l.siteId) && !l.apply} onChange={(e) => setLink(i, { apply: e.target.checked })} data-testid="payroll-apply" />
                             맞추기
                           </label>
-                          {l.apply && p && <PlanText p={p} />}
-                          {!l.apply && <span className="block text-[0.76rem] text-ink-3">연결만 (보고서·날짜 대조에만 씀)</span>}
+                          {notStarted(l.siteId) ? (
+                            <span className={cx("block text-[0.76rem]", l.apply ? "font-semibold text-err" : "text-ink-3")} data-testid="payroll-not-started">
+                              착공일({fmtDate(db.sites.find((o) => o.id === l.siteId)?.startDate ?? "")})이 이 달 뒤라 원가에는 넣을 수 없습니다 — 착공일이 틀렸으면 ‘현장 관리’에서 고쳐 주세요{l.apply ? " (체크를 풀어 주세요)" : ""}
+                            </span>
+                          ) : (
+                            <>
+                              {l.apply && p && <PlanText p={p} />}
+                              {!l.apply && <span className="block text-[0.76rem] text-ink-3">연결만 (보고서·날짜 대조에만 씀)</span>}
+                            </>
+                          )}
                         </>
                       ) : (
                         <span className="text-[0.78rem] text-ink-3">—</span>
@@ -417,15 +464,55 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
               })}
             </tbody>
           </table>
+          <p className="px-3 pt-2 text-[0.78rem] text-ink-3" data-testid="payroll-map-help">
+            목록에서 현장을 못 찾으면 아직 등록하지 않은 현장입니다 — ‘현장 관리’에서 먼저 등록한 뒤 명세서를 다시 올려 주세요. ‘원가에 맞추기’를 체크한 현장만 원가가 바뀝니다.
+          </p>
         </div>
       </Card>
 
       <div className="space-y-2">
         {!monthOk && <Notice tone="err">명세서의 달을 찾지 못했습니다. 위에서 달을 골라 주세요.</Notice>}
+        {periodClash && (
+          <Notice tone="err" title="명세서 기간과 고른 달이 다릅니다">
+            <span data-testid="payroll-period-clash">
+            이 파일의 기간은 {fmtDate(s.from)}~{fmtDate(s.to)}입니다. {Number(s.from.slice(5, 7))}월 명세서라면 위에서 달을 {Number(s.from.slice(5, 7))}월로 고르세요. {Number(draft.month.slice(5))}월 명세서를 올리려던 거라면 파일이 맞는지 세무사 사무실에 확인해 주세요.
+            </span>
+          </Notice>
+        )}
+        {monthOk && monthGuessed && (
+          <Notice tone="warn">
+            <span data-testid="payroll-month-guessed">
+            명세서에서 달을 찾지 못해 {Number(draft.month.slice(5))}월로 두었습니다. 맞는 달인지 확인하세요.
+            </span>
+          </Notice>
+        )}
+        {monthOk && monthChanged && (
+          <Notice tone="warn">
+            <span data-testid="payroll-month-changed">
+            파일에는 {Number(draft.fileMonth.slice(5))}월로 적혀 있습니다. {Number(draft.month.slice(5))}월로 올려도 되는지, 다른 달 파일이 아닌지 확인하세요.
+            </span>
+          </Notice>
+        )}
+        {companyClash && (
+          <Notice tone="warn">
+            <span data-testid="payroll-company-clash">
+            이 명세서의 상호({draft.company})가 우리 회사({db.company.name})와 다릅니다. 다른 회사 명세서가 아닌지 확인하세요.
+            </span>
+          </Notice>
+        )}
+        {sameAs && (
+          <Notice tone="warn">
+            <span data-testid="payroll-same-as">
+            이미 올린 {Number(sameAs.month.slice(5))}월 명세서와 사람·공수·지급액이 모두 같습니다. {sameAs.month === draft.month ? "같은 파일을 다시 고른 것은 아닌지" : `${Number(draft.month.slice(5))}월 명세서를 올리려던 거라면 파일이 맞는지`} 확인해 주세요.
+            </span>
+          </Notice>
+        )}
         {monthOk && !ended && <Notice tone="err">{Number(draft.month.slice(5))}월이 아직 끝나지 않았습니다 — 달이 끝난 뒤에 올릴 수 있습니다.</Notice>}
         {existing && (
-          <Notice tone="warn" title={`${Number(draft.month.slice(5))}월 명세서가 이미 있습니다 (${existing.at.slice(0, 10)} 올림)`}>
-            <span data-testid="payroll-replace-note">새로 올리면 앞 명세서로 넣은 노무비를 무효로 하고 이 명세서로 다시 맞춥니다.</span>
+          <Notice tone="warn" title={`${Number(draft.month.slice(5))}월 명세서가 이미 있습니다 (${fmtDate(existing.at)} 올림)`}>
+            <span data-testid="payroll-replace-note">
+              새로 올리면 앞 명세서로 넣은 노무비를 무효로 하고 이 명세서로 다시 맞춥니다. 앞 명세서는 더 이상 쓰지 않으니, 일부만 담긴 추가분 파일이라면 바꾸지 말고 세무사 사무실에서 한 달 전체를 한 파일로 받아 올려 주세요.
+            </span>
           </Notice>
         )}
         {closed && <Notice tone="warn">{Number(draft.month.slice(5))}월은 이미 마감했습니다. 원가에 맞추면 월 마감 화면에 ‘마감 뒤 바뀐 것’으로 보이고 대표가 다시 확인합니다.</Notice>}
@@ -442,7 +529,7 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
         <Button variant="ghost" onClick={() => setDraft(null)} data-testid="payroll-cancel">
           그만두기
         </Button>
-        <Button variant="primary" icon={<ShieldCheck size={16} />} onClick={submit} loading={busy} disabled={!monthOk || !ended || dupLink} data-testid="payroll-submit">
+        <Button variant="primary" icon={<ShieldCheck size={16} />} onClick={submit} loading={busy} disabled={blocked} data-testid="payroll-submit">
           {existing ? "새 명세서로 바꾸기" : "올리기"}
           {plan.length ? ` · 현장 ${plan.length}곳 ${fmtMan(add)} 맞추기` : ""}
         </Button>

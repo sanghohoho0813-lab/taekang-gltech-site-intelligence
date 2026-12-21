@@ -31,34 +31,75 @@ export interface Grid {
 
 // ───────────────────────── 파일 → 표 ─────────────────────────
 
+/** 칸 수 한도 (시트·줄·칸을 모두 더해) — 손상되거나 일부러 부풀린 파일이 브라우저를 멈추지 않게 (D-103). 실제 명세서는 수만 칸 */
+const MAX_CELLS = 2_000_000;
+
+/** 주석 지우기 — 닫히지 않은 주석에서 처음부터 다시 훑지 않게 indexOf로 (D-103: 정규식으로는 부풀린 파일에서 몇 분씩 멈춤) */
+function stripComments(t: string): string {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const a = t.indexOf("<!--", i);
+    if (a < 0) return out + t.slice(i);
+    const b = t.indexOf("-->", a + 4);
+    if (b < 0) return out + t.slice(i);
+    out += t.slice(i, a);
+    i = b + 3;
+  }
+}
+
+/**
+ * 태그 묶음 하나씩 — [속성, 안쪽(스스로 닫히면 undefined)].
+ * 닫는 태그가 없으면 거기서 멈춘다 (예전 정규식은 열린 태그마다 파일 끝까지 다시 훑어 깨진 파일에서 멈췄다 · D-103)
+ */
+function* elements(t: string, tag: string, flags = "g"): Generator<[string, string | undefined]> {
+  const open = new RegExp(`<${tag}\\b([^>]*?)(/?)>`, flags);
+  const close = new RegExp(`</${tag}>`, flags);
+  for (let m = open.exec(t); m; m = open.exec(t)) {
+    if (m[2] === "/") {
+      yield [m[1], undefined];
+      continue;
+    }
+    close.lastIndex = open.lastIndex;
+    const c = close.exec(t);
+    if (!c) return;
+    yield [m[1], t.slice(open.lastIndex, c.index)];
+    open.lastIndex = close.lastIndex;
+  }
+}
+
 /** 엑셀 2003 XML(SpreadsheetML) — 정규식으로 시트·행·칸만 (주석 안 ‘--’ 같은 깨진 XML도 읽게) */
 export function readSpreadsheetMl(text: string): Grid[] {
-  const t = text.replace(/<!--[\s\S]*?-->/g, "");
+  const t = stripComments(text);
   const out: Grid[] = [];
-  for (const ws of t.matchAll(/<(?:ss:)?Worksheet\b([^>]*)>([\s\S]*?)<\/(?:ss:)?Worksheet>/g)) {
+  let cells = 0;
+  const tooMany = () => new PayrollError("파일 칸이 너무 많습니다 — 세무사 사무실에서 받은 노무비 명세서가 맞는지 확인해 주세요.");
+  for (const [wsAttrs, wsBody] of elements(t, "(?:ss:)?Worksheet")) {
     if (out.length >= MAX_SHEETS) throw new PayrollError(`시트가 너무 많습니다 (${MAX_SHEETS}개까지).`);
-    const name = decodeXml(/ss:Name\s*=\s*"([^"]*)"/.exec(ws[1])?.[1] ?? `시트${out.length + 1}`);
+    const name = decodeXml(/ss:Name\s*=\s*"([^"]*)"/.exec(wsAttrs)?.[1] ?? `시트${out.length + 1}`);
     const rows: string[][] = [];
     const formulas = new Set<string>();
-    for (const rm of ws[2].matchAll(/<(?:ss:)?Row\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:ss:)?Row>)/g)) {
-      const ri = /ss:Index\s*=\s*"(\d+)"/.exec(rm[1]);
+    for (const [rowAttrs, rowBody] of elements(wsBody ?? "", "(?:ss:)?Row")) {
+      const ri = /ss:Index\s*=\s*"(\d+)"/.exec(rowAttrs);
       if (ri) {
         const target = Number(ri[1]) - 1;
         if (target > MAX_ROWS) throw new PayrollError("시트 줄이 너무 많습니다.");
         while (rows.length < target) rows.push([]);
       }
       const row: string[] = [];
-      for (const cm of (rm[2] ?? "").matchAll(/<(?:ss:)?Cell\b([^>]*?)(?:\/>|>([\s\S]*?)<\/(?:ss:)?Cell>)/g)) {
-        const ci = /ss:Index\s*=\s*"(\d+)"/.exec(cm[1]);
+      for (const [cellAttrs, cellBody] of elements(rowBody ?? "", "(?:ss:)?Cell")) {
+        const ci = /ss:Index\s*=\s*"(\d+)"/.exec(cellAttrs);
         if (ci) while (row.length < Number(ci[1]) - 1 && row.length < MAX_COLS) row.push("");
-        if (/ss:Formula\s*=/.test(cm[1])) formulas.add(`${rows.length}:${row.length}`);
-        const dm = /<(?:ss:)?Data\b[^>]*>([\s\S]*?)<\/(?:ss:)?Data>/.exec(cm[2] ?? "");
+        if (/ss:Formula\s*=/.test(cellAttrs)) formulas.add(`${rows.length}:${row.length}`);
+        const dm = /<(?:ss:)?Data\b[^>]*>([\s\S]*?)<\/(?:ss:)?Data>/.exec(cellBody ?? "");
         row.push(dm ? decodeXml(dm[1].replace(/<[^>]+>/g, "")).trim() : "");
-        const ma = /ss:MergeAcross\s*=\s*"(\d+)"/.exec(cm[1]);
+        const ma = /ss:MergeAcross\s*=\s*"(\d+)"/.exec(cellAttrs);
         if (ma) for (let k = 0; k < Number(ma[1]) && row.length < MAX_COLS; k++) row.push("");
         if (row.length > MAX_COLS) break;
       }
       rows.push(row.slice(0, MAX_COLS));
+      cells += Math.min(row.length, MAX_COLS);
+      if (cells > MAX_CELLS) throw tooMany();
       if (rows.length > MAX_ROWS) throw new PayrollError("시트 줄이 너무 많습니다.");
     }
     out.push({ name, rows, formulas });
@@ -69,13 +110,14 @@ export function readSpreadsheetMl(text: string): Grid[] {
 /** 웹 표(HTML <table>)로 저장된 .xls — colspan·rowspan을 펴서 읽는다 */
 export function readHtmlTables(text: string): Grid[] {
   const out: Grid[] = [];
-  const t = text.replace(/<!--[\s\S]*?-->/g, "");
-  for (const tm of t.matchAll(/<table\b[^>]*>([\s\S]*?)<\/table>/gi)) {
+  const t = stripComments(text);
+  let cells = 0;
+  for (const [, tableBody] of elements(t, "table", "gi")) {
     if (out.length >= MAX_SHEETS) break;
     const rows: string[][] = [];
     // 위 줄에서 rowspan으로 내려오는 칸: 칸 번호 → 남은 줄 수·값
     const spans = new Map<number, { left: number; value: string }>();
-    for (const trm of tm[1].matchAll(/<tr\b[^>]*>([\s\S]*?)<\/tr>/gi)) {
+    for (const [, trBody] of elements(tableBody ?? "", "tr", "gi")) {
       const row: string[] = [];
       const fill = () => {
         for (let sp = spans.get(row.length); sp && sp.left > 0 && row.length < MAX_COLS; sp = spans.get(row.length)) {
@@ -83,12 +125,12 @@ export function readHtmlTables(text: string): Grid[] {
           sp.left--;
         }
       };
-      for (const td of trm[1].matchAll(/<t[dh]\b([^>]*)>([\s\S]*?)<\/t[dh]>/gi)) {
+      for (const [tdAttrs, tdBody] of elements(trBody ?? "", "t[dh]", "gi")) {
         fill();
         if (row.length >= MAX_COLS) break;
-        const v = decodeXml(td[2].replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ")).trim();
-        const cs = Math.max(1, Math.min(MAX_COLS, Number(/colspan\s*=\s*"?(\d+)/i.exec(td[1])?.[1] ?? 1)));
-        const rs = Math.max(1, Math.min(MAX_ROWS, Number(/rowspan\s*=\s*"?(\d+)/i.exec(td[1])?.[1] ?? 1)));
+        const v = decodeXml((tdBody ?? "").replace(/<br\s*\/?>/gi, "\n").replace(/<[^>]+>/g, "").replace(/&nbsp;/g, " ")).trim();
+        const cs = Math.max(1, Math.min(MAX_COLS, Number(/colspan\s*=\s*"?(\d+)/i.exec(tdAttrs)?.[1] ?? 1)));
+        const rs = Math.max(1, Math.min(MAX_ROWS, Number(/rowspan\s*=\s*"?(\d+)/i.exec(tdAttrs)?.[1] ?? 1)));
         for (let k = 0; k < cs && row.length < MAX_COLS; k++) {
           if (rs > 1) spans.set(row.length, { left: rs - 1, value: k === 0 ? v : "" });
           row.push(k === 0 ? v : "");
@@ -102,6 +144,8 @@ export function readHtmlTables(text: string): Grid[] {
         sp.left--;
       }
       rows.push(row.slice(0, MAX_COLS));
+      cells += Math.min(row.length, MAX_COLS);
+      if (cells > MAX_CELLS) throw new PayrollError("파일 칸이 너무 많습니다 — 세무사 사무실에서 받은 노무비 명세서가 맞는지 확인해 주세요.");
       if (rows.length > MAX_ROWS) throw new PayrollError("표 줄이 너무 많습니다.");
     }
     out.push({ name: `표${out.length + 1}`, rows });
@@ -119,14 +163,31 @@ function decodeText(b: Uint8Array): string {
   }
 }
 
+const PASSWORD_HELP = "암호가 걸린 파일입니다. 엑셀에서 암호를 넣어 연 뒤 ‘파일 → 정보 → 통합 문서 보호 → 암호 설정’에서 암호 칸을 비우고 저장해 올려 주세요. (암호는 이 화면에 넣지 않습니다)";
+
+/** 바이트 안에 UTF-16LE 글자가 있는지 (OLE 파일 목록의 스트림 이름) */
+function hasUtf16(b: Uint8Array, word: string): boolean {
+  const pat = new Uint8Array(word.length * 2);
+  for (let i = 0; i < word.length; i++) pat[i * 2] = word.charCodeAt(i);
+  outer: for (let i = b.indexOf(pat[0]); i >= 0 && i <= b.length - pat.length; i = b.indexOf(pat[0], i + 1)) {
+    for (let k = 1; k < pat.length; k++) if (b[i + k] !== pat[k]) continue outer;
+    return true;
+  }
+  return false;
+}
+
 /** 파일 내용으로 종류를 보고 표로 바꾼다 (확장자는 믿지 않음 — 세무 프로그램은 XML·HTML도 .xls로 저장한다) */
 export async function readPayrollFile(input: ArrayBuffer | Uint8Array): Promise<Grid[]> {
   const b = input instanceof Uint8Array ? input : new Uint8Array(input);
   if (b.length > MAX_PAYROLL_BYTES) throw new PayrollError("파일이 너무 큽니다 (8MB 이하).");
   const kind = sniffSpreadsheet(b);
   if (kind === "xlsx") return (await readXlsx(b)).map((s) => ({ name: s.name, rows: s.rows }));
-  if (kind === "legacy")
-    throw new PayrollError("예전 엑셀 형식(.xls · 이진 파일)이라 바로 읽지 못합니다. 엑셀에서 열어 ‘다른 이름으로 저장 → Excel 통합 문서(.xlsx)’로 저장해 올려 주세요.");
+  if (kind === "legacy") {
+    // 암호 건 엑셀은 .xlsx도 이 모양(OLE)이다 — ‘.xlsx로 저장’ 안내를 따르면 암호가 그대로라 같은 오류가 반복됐다 (D-103)
+    if (hasUtf16(b, "EncryptedPackage") || hasUtf16(b, "EncryptionInfo"))
+      throw new PayrollError(PASSWORD_HELP);
+    throw new PayrollError(`예전 엑셀 형식(.xls · 이진 파일)이라 바로 읽지 못합니다. 엑셀에서 열어 ‘다른 이름으로 저장 → Excel 통합 문서(.xlsx)’로 저장해 올려 주세요. 열 때 암호를 물었다면: ${PASSWORD_HELP}`);
+  }
   const text = decodeText(b);
   if (/<(?:ss:)?Workbook\b/.test(text) || /urn:schemas-microsoft-com:office:spreadsheet/.test(text)) {
     const g = readSpreadsheetMl(text);
@@ -189,6 +250,10 @@ export interface ParsedPayroll {
   from: string;
   to: string;
   company: string;
+  /** 기간(시작·끝 날짜)이 파일에 적혀 있었는지 — 없으면 from·to는 달에서 만든 값 (D-103) */
+  periodInFile?: boolean;
+  /** 제목의 달 (‘2026년 11월’) — 기간과 다르면 검산에서 알린다 (D-103) */
+  titleMonth?: string;
   sheets: PaySheet[];
   /** 시트를 읽지 못한 이유 (머리글 없음 등) — 시트 이름만 */
   skipped: string[];
@@ -482,10 +547,17 @@ export function parsePayroll(grids: Grid[]): ParsedPayroll {
     const t = sheets.find((s) => s.kind === "total")!;
     t.kind = "site";
   }
+  // 기간 = 머리글 위의 시작·끝 날짜가 한 달 안에 있을 때만 (작성일 하나만 있는 파일은 기간으로 보지 않음).
+  // 제목의 달과 기간의 달이 다르면 검산이 알리고, 화면은 기간과 다른 달로는 올리지 못하게 한다 (D-103)
+  const periodInFile = !!from && !!to && from <= to && from.slice(0, 7) === to.slice(0, 7);
+  const titleMonth = month;
   if (!month && from) month = from.slice(0, 7);
-  if (!from && month) from = `${month}-01`;
-  if (!to && month) to = `${month}-${pad(daysInMonth(month))}`;
-  return { month, from, to, company, sheets, skipped };
+  // 기간이 아닌 날짜(작성일 등)는 나이 계산에만 쓰고, 명세서 기간은 달 전체로 둔다
+  if (!periodInFile && month) {
+    from = `${month}-01`;
+    to = `${month}-${pad(daysInMonth(month))}`;
+  }
+  return { month, from, to, company, sheets, skipped, periodInFile, ...(titleMonth ? { titleMonth } : {}) };
 }
 
 // ───────────────────────── 검산 ─────────────────────────
@@ -516,6 +588,9 @@ export function checkPayroll(p: ParsedPayroll): PayCheck[] {
   const add = (key: string, bad: PayRow[], okText: string, badText: string, level: PayCheck["level"] = "warn") =>
     out.push(bad.length ? { key, level, label: badText.replace("{n}", String(bad.length)), detail: where(bad) } : { key, level: "ok", label: okText });
 
+  // 제목의 달과 기간이 다름 (D-103) — 기간을 따랐지만 어느 달 명세서인지 사람이 확인해야 한다 (맞을 때는 따로 적지 않음)
+  if (p.titleMonth && p.periodInFile && p.from.slice(0, 7) !== p.titleMonth)
+    out.push({ key: "period", level: "warn", label: `제목은 ${Number(p.titleMonth.slice(5))}월, 명세서 기간은 ${Number(p.from.slice(5, 7))}월로 서로 다릅니다`, detail: "세무사 사무실에 어느 달 명세서인지 확인한 뒤, 기간과 같은 달로 골라 올려 주세요" });
   const hasDays = rows.some((r) => r.days.some((v) => v > 0));
   if (hasDays) add("mandays", rows.filter((r) => Math.abs(r1(r.days.reduce((a, v) => a + v, 0)) - r.manDays) > 0.01), "날짜별 출역 합 = 공수계 (모든 줄)", "날짜별 출역 합과 공수계가 다른 줄 {n}개");
   const rated = rows.filter((r) => r.rate > 0);
@@ -628,6 +703,32 @@ function siteSummary(s: PaySheet, month: string): LaborStatementSite {
   };
 }
 
+/**
+ * 파일에 기간이 적혀 있지 않아 사람이 달을 고친 경우 (D-103) — 기간과 주말·일요일 공수를 고른 달로 다시 센다.
+ * (기간이 적힌 파일은 기간과 다른 달로 올리지 못한다 — 화면·서버가 막음)
+ */
+export function retimeStatement(d: LaborStatementDraft, month: string): LaborStatementDraft {
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month) || month === d.month) return d;
+  const n = daysInMonth(month);
+  return {
+    ...d,
+    month,
+    from: `${month}-01`,
+    to: `${month}-${pad(n)}`,
+    sites: d.sites.map((s) => {
+      let weekend = 0;
+      let sunday = 0;
+      for (const x of s.days) {
+        if (x.d > n) continue;
+        const w = weekdayOf(month, x.d);
+        if (w === 0 || w === 6) weekend += x.manDays;
+        if (w === 0) sunday += x.manDays;
+      }
+      return { ...s, weekendManDays: r1(weekend), sundayManDays: r1(sunday) };
+    }),
+  };
+}
+
 /** 명세 → 서버로 보낼 집계 (개인정보 없음) */
 export function summarizePayroll(p: ParsedPayroll, fileName: string, checks = checkPayroll(p)): LaborStatementDraft {
   const site = p.sheets.filter((s) => s.kind === "site");
@@ -663,6 +764,14 @@ export function summarizePayroll(p: ParsedPayroll, fileName: string, checks = ch
 }
 
 /** 파일 이름 — 경로·이상한 글자를 빼고 80자까지 (주민번호·전화번호 같은 숫자 묶음은 가린다) */
+/** 숫자 9자리 이상(사이에 - . 공백 허용) — 주민번호·계좌·전화번호 모양 */
+const DIGIT_RUN = /\d(?:[\s.-]{0,3}\d){8,}/g;
+/**
+ * 사람이 적는 글자 칸을 저장하기 전에: 전각 숫자·기호를 보통 글자로 바꾸고(NFKC), 9자리 이상 숫자 묶음은 ●로 가린다 (D-103).
+ * 막지 않고 가리는 이유: 직종 칸에 전화번호를 적어 둔 명세서 한 줄 때문에 한 달 명세서 전체를 못 올리면 안 되므로.
+ */
+export const maskDigits = (s: string): string => s.normalize("NFKC").replace(DIGIT_RUN, (m) => "●".repeat(Math.min(m.replace(/\D/g, "").length, 13)));
+
 export function cleanFileName(name: string): string {
   const base = (name ?? "").split(/[\\/]/).pop() ?? "";
   return base
@@ -690,27 +799,54 @@ export function nameScore(a: string, b: string): number {
   return (2 * n) / (x.size + y.size);
 }
 
+/** 이름 속 숫자 묶음 (L5 · 2공구 · 2026) — 숫자가 다르면 다른 현장으로 본다 */
+/** 이름 속 숫자 묶음 (앞자리 0은 뗌) — 순서대로 */
+const numsOf = (s: string) => (s.match(/\d+/g) ?? []).map((x) => String(Number(x)));
+/** a가 b 안에 순서대로 들어 있는지 (명세서가 ‘5-1’을 빼고 ‘L5’만 적은 경우 등) */
+const subseq = (a: string[], b: string[]) => {
+  let i = 0;
+  for (const x of b) if (i < a.length && a[i] === x) i++;
+  return i === a.length;
+};
+
+/** 이름이 거의 같아 ‘원가에 맞추기’를 미리 켜도 되는 점수 (그 밖의 이름 추천은 사람이 체크) */
+export const STRONG_NAME_MATCH = 0.9;
+
 /**
  * 명세서 현장 → 우리 현장 추천 — 지난 명세서에서 같은 번호를 연결한 현장이 있으면 그것, 없으면 이름이 가장 비슷한 현장(0.35 이상, 1등이 뚜렷할 때)
  * ‘본사’ 시트는 현장에 넣지 않는 것으로 둔다.
+ * D-103 (실제 파일 점검):
+ * - 이름 속 숫자가 다르면(L5 ↔ L6) 추천하지 않는다 · 명세서 달 전에 끝난 준공 현장은 이름으로 추천하지 않는다
+ * - 지난번 ‘현장에 넣지 않음’으로 둔 번호도 이름으로 다시 찾는다 (그 뒤 현장을 등록했을 수 있음 — 예전에는 영영 빠졌다)
  */
 export function suggestSite(
   st: { code: string; name: string; client?: string },
-  sites: { id: string; name: string; shortName: string; clientName: string; code?: string; status?: string }[],
+  sites: { id: string; name: string; shortName: string; clientName: string; code?: string; status?: string; endDate?: string }[],
   remembered: Map<string, string>,
-): { siteId: string | null; why: "remembered" | "name" | "hq" | "none"; score?: number } {
+  month?: string,
+): { siteId: string | null; why: "remembered" | "name" | "hq" | "none" | "skipped"; score?: number } {
+  const hq = /^본사|^사무실|^관리$/.test(normLabel(st.name));
+  let skippedBefore = false;
   if (st.code && remembered.has(st.code)) {
     const id = remembered.get(st.code)!;
-    if (!id) return { siteId: null, why: "remembered" };
-    if (sites.some((s) => s.id === id)) return { siteId: id, why: "remembered" };
+    if (id && sites.some((s) => s.id === id)) return { siteId: id, why: "remembered" };
+    if (!id) skippedBefore = true;
   }
-  if (/^본사|^사무실|^관리$/.test(normLabel(st.name))) return { siteId: null, why: "hq" };
+  if (hq) return { siteId: null, why: "hq" };
+  const nums = numsOf(`${st.name}`);
   const scored = sites
-    .map((s) => ({ s, score: Math.max(nameScore(st.name, s.name), nameScore(st.name, s.shortName), st.client ? nameScore(`${st.client}${st.name}`, `${s.clientName}${s.name}`) : 0) }))
+    .filter((s) => !(s.status === "completed" && month && s.endDate && s.endDate < `${month}-01`))
+    .map((s) => {
+      // 숫자가 양쪽에 다 있는데 한쪽 숫자가 다른 쪽에 순서대로 들어 있지 않으면 다른 현장 (5-1생활권 L5 ↔ L6, 1A ↔ 2A)
+      const sns = [numsOf(s.name), numsOf(s.shortName)].filter((x) => x.length);
+      const numClash = nums.length > 0 && sns.length > 0 && sns.every((sn) => !subseq(nums, sn) && !subseq(sn, nums));
+      const score = numClash ? 0 : Math.max(nameScore(st.name, s.name), nameScore(st.name, s.shortName), st.client ? nameScore(`${st.client}${st.name}`, `${s.clientName}${s.name}`) : 0);
+      return { s, score };
+    })
     .sort((a, b) => b.score - a.score);
   const best = scored[0];
   if (best && best.score >= 0.35 && (scored.length < 2 || best.score - scored[1].score >= 0.08)) return { siteId: best.s.id, why: "name", score: Math.round(best.score * 100) / 100 };
-  return { siteId: null, why: "none" };
+  return { siteId: null, why: skippedBefore ? "skipped" : "none" };
 }
 
 // ───────────────────────── 샘플 명세서 (시연·시험용 · 가상 인물) ─────────────────────────

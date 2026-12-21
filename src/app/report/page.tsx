@@ -71,7 +71,7 @@ function ReportInner() {
     const b = db.baseline[s.id];
     if (b && Math.abs(f.marginPct - b.marginPct) >= 0.05) {
       // 이유는 월 마감과 같은 ‘이익을 바꾼 일’로 — 추가 원가만 적어 변경공사·재추정·원가 마감이 빠지던 문제 (D-79 대표 점검)
-      const since = s.baselineAt ? s.baselineAt.slice(0, 10) : "0000-01-01";
+      const since = s.baselineAt ? todayIso(new Date(s.baselineAt)) : "0000-01-01"; // 한국 날짜 (자정~9시 기준선이 전날로 잡히지 않게 · D-103)
       const groups = new Map<string, number>();
       for (const e of profitEvents(db, s.id, since, "9999-12-31")) {
         const k = e.text.split(" — ")[0];

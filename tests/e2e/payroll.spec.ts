@@ -106,6 +106,9 @@ test("D-98 가상 명세서 올리기 → 검산 10/10 · 개인정보 안 보�
   await page.getByTestId("payroll-month").fill("2026-10");
   await expect(page.getByTestId("payroll-replace-note")).toBeVisible();
   await expect(page.getByTestId("payroll-submit")).toContainText("새 명세서로 바꾸기");
+  // 9월 기간이 적힌 파일은 10월로 올릴 수 없다 (D-103 — 다른 달 파일로 10월 원가가 바뀌는 것을 막음)
+  await expect(page.getByTestId("payroll-period-clash")).toBeVisible();
+  await expect(page.getByTestId("payroll-submit")).toBeDisabled();
   await page.getByTestId("payroll-cancel").click();
 
   // 취소 → 원래대로 (기록은 ‘취소함’으로 남음)
@@ -138,6 +141,31 @@ test("D-98 파일 올리기: 세무사 명세서 모양 파일은 읽고, 다른
   await expect(page.getByTestId("payroll-submit")).toBeDisabled();
   await expect(page.getByText("11월이 아직 끝나지 않았습니다")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+});
+
+test("D-103 실제 파일에서 생길 일: 다른 회사 상호·기간과 다른 달은 알리고, 이름만 비슷한 현장은 ‘맞추기’를 사람이 켠다", async ({ page }) => {
+  await freshStart(page);
+  await page.goto("/payroll");
+  const xml = buildSamplePayrollXml({ month: "2026-10", company: "다른회사(주)", withTotal: true, sheets: [{ code: "00087", client: "가상 A건설", name: "가상 현장 A 물류센터 창호", workers: [{ name: "가나다", job: "용접공", birth: "800101-1", rate: 250_000, days: { 2: 1, 3: 1 } }] }] });
+  await page.getByTestId("payroll-file").setInputFiles({ name: "202610_노무비.xls", mimeType: "application/vnd.ms-excel", buffer: Buffer.from(xml) });
+  await expect(page.getByTestId("payroll-preview")).toContainText("2026년 10월 명세서");
+  await expect(page.getByTestId("payroll-preview")).toContainText("명세서 기간 2026.10.01~2026.10.31");
+  await expect(page.getByTestId("payroll-company-clash")).toBeVisible();
+  // 이름이 비슷한 현장은 골라 두지만 원가 맞추기는 꺼 둔다
+  await expect(page.getByTestId("payroll-site-select")).toHaveValue("site-a");
+  await expect(page.getByTestId("payroll-why")).toHaveAttribute("data-why", "name");
+  await expect(page.getByTestId("payroll-apply")).not.toBeChecked();
+  await expect(page.getByTestId("payroll-submit")).toBeEnabled();
+  // 기간(10월)과 다른 달을 고르면 올릴 수 없다
+  await page.getByTestId("payroll-month").fill("2026-09");
+  await expect(page.getByTestId("payroll-period-clash")).toBeVisible();
+  await expect(page.getByTestId("payroll-submit")).toBeDisabled();
+  await page.getByTestId("payroll-month").fill("2026-10");
+  await expect(page.getByTestId("payroll-period-clash")).toHaveCount(0);
+  // 사람이 켜면 원가 맞춤 계획이 보이고 올릴 수 있다
+  await page.getByTestId("payroll-apply").check();
+  await expect(page.getByTestId("payroll-plan")).toBeVisible();
+  await expect(page.getByTestId("payroll-submit")).toBeEnabled();
 });
 
 test("D-98 현장소장·발주처는 노무비 명세서 메뉴·화면이 없다", async ({ page }) => {
