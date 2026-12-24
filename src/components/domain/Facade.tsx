@@ -4,7 +4,7 @@
  */
 import type { Site } from "@/lib/domain/types";
 
-export function Facade({ kind, className = "", label = true }: { kind: Site["illustration"]; className?: string; label?: boolean }) {
+export function Facade({ kind, className = "", label = true, labelClassName = "" }: { kind: Site["illustration"]; className?: string; label?: boolean; labelClassName?: string }) {
   return (
     <div className={`relative overflow-hidden ${className}`}>
       <svg viewBox="0 0 640 360" preserveAspectRatio="xMidYMid slice" className="absolute inset-0 h-full w-full" role="img" aria-label="커튼월 파사드 일러스트 (실제 현장 사진 아님)">
@@ -83,7 +83,7 @@ export function Facade({ kind, className = "", label = true }: { kind: Site["ill
           </g>
         )}
       </svg>
-      {label && <span className="absolute bottom-2 left-2 rounded-md bg-black/55 px-2 py-0.5 text-[0.65rem] font-semibold text-white">일러스트 · 실제 현장 사진 아님</span>}
+      {label && <span className={`absolute bottom-2 left-2 rounded-md bg-black/55 px-2 py-0.5 text-[0.65rem] font-semibold text-white ${labelClassName}`}>일러스트 · 실제 현장 사진 아님</span>}
     </div>
   );
 }

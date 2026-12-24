@@ -4,9 +4,10 @@ import Link from "next/link";
 import { helpPhoneOf } from "@/lib/domain/companyPhone";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { Lock, Menu, MoreHorizontal, Phone, X } from "lucide-react";
-import { GROUPS, NAV, bottomNavFor, canAccess, homeFor, navFor, navLabel } from "@/lib/nav";
+import { ChevronRight, Lock, Menu, MoreHorizontal, Phone, X } from "lucide-react";
+import { NAV, bottomNavFor, canAccess, homeFor, menuGroupLabel, menuLayout, navFor, navLabel, type NavItem } from "@/lib/nav";
 import { useNavBadges } from "./navBadges";
+import { useNavFolds } from "./navFolds";
 import { useDb, usePrefs, useRole, currentUserId, setPrefs, type FontScale } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/domain/labels";
 import { NavIcon } from "@/components/ui/Icon";
@@ -225,8 +226,31 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
   const pathname = usePathname();
   const db = useDb();
   const items = navFor(role);
+  const { pinned, before, after } = menuLayout(role, items);
+  const folds = useNavFolds();
   const user = db?.users.find((u) => u.id === currentUserId());
   const panelRef = useRef<HTMLDivElement>(null);
+  const row = (item: NavItem) => {
+    const active = isActivePath(pathname, item.href);
+    return (
+      <Link
+        key={item.href}
+        href={item.href}
+        onClick={onClose}
+        aria-current={active ? "page" : undefined}
+        className={cx("press flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[0.95rem] font-semibold", active ? "bg-shell-active text-shell-strong" : "hover:bg-shell-hover")}
+        data-testid={`drawer-${item.href.slice(1)}`}
+      >
+        <GroupIcon item={item} active={active} />
+        <span className="min-w-0 flex-1 truncate">{navLabel(item, role)}</span>
+        {badgeFor(item.href) > 0 && (
+          <span className="num grid h-6 min-w-[1.5rem] shrink-0 place-items-center rounded-full bg-solid px-1.5 text-[0.74rem] font-bold text-white" aria-label={`${badgeFor(item.href)}건`} data-testid={`drawer-badge-${item.href.slice(1)}`}>
+            {badgeFor(item.href)}
+          </span>
+        )}
+      </Link>
+    );
+  };
   useEffect(() => {
     if (!open) return;
     document.documentElement.classList.add("tk-scroll-lock");
@@ -291,38 +315,51 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
               </div>
             );
           })()}
-          {GROUPS.map((g) => {
-            const list = items.filter((i) => i.group === g.id);
-            if (!list.length) return null;
-            return (
-              <div key={g.id}>
-                <p className="px-2.5 pb-1.5 text-[0.7rem] font-bold tracking-[0.14em] text-shell-muted">{g.label}</p>
-                {list.map((item) => {
-                  const active = isActivePath(pathname, item.href);
+          {/* 본사: 자주 쓰는 메뉴 + 접는 묶음 — 사이드바와 같은 배치·같은 기억 (D-104). 설명 줄은 빼서 한눈에 */}
+          {before.map((g) => (
+            <div key={g.id}>
+              <p className="px-2.5 pb-1.5 text-[0.7rem] font-bold tracking-[0.14em] text-shell-muted">{g.label}</p>
+              {g.items.map(row)}
+            </div>
+          ))}
+          {pinned.length > 0 && (
+            <div data-testid="drawer-pinned">
+              <p className="px-2.5 pb-1.5 text-[0.7rem] font-bold tracking-[0.14em] text-shell-muted">자주 쓰는 메뉴</p>
+              {pinned.map(row)}
+            </div>
+          )}
+          {after.length > 0 && (
+            <div className="space-y-1 border-t border-shell-line pt-3">
+              {after.map((g) => {
+                const hasActive = g.items.some((i) => isActivePath(pathname, i.href));
+                const shown = folds.isOpen(g.id, hasActive);
+                const sum = g.items.reduce((a, i) => a + badgeFor(i.href), 0);
+                if (!g.fold)
                   return (
-                    <Link
-                      key={item.href}
-                      href={item.href}
-                      onClick={onClose}
-                      aria-current={active ? "page" : undefined}
-                      className={cx("press flex items-center gap-3 rounded-xl px-2.5 py-2.5 text-[0.95rem] font-semibold", active ? "bg-shell-active text-shell-strong" : "hover:bg-shell-hover")}
-                    >
-                      <GroupIcon item={item} active={active} />
-                      <span className="min-w-0 flex-1">
-                        <span className="block">{navLabel(item, role)}</span>
-                        <span className="block text-[0.72rem] font-medium text-shell-muted">{item.desc}</span>
-                      </span>
-                      {badgeFor(item.href) > 0 && (
-                        <span className="num grid h-6 min-w-[1.5rem] shrink-0 place-items-center rounded-full bg-solid px-1.5 text-[0.74rem] font-bold text-white" aria-label={`${badgeFor(item.href)}건`} data-testid={`drawer-badge-${item.href.slice(1)}`}>
-                          {badgeFor(item.href)}
-                        </span>
-                      )}
-                    </Link>
+                    <div key={g.id}>
+                      <p className="px-2.5 pb-1.5 text-[0.7rem] font-bold tracking-[0.14em] text-shell-muted">{g.label}</p>
+                      {g.items.map(row)}
+                    </div>
                   );
-                })}
-              </div>
-            );
-          })}
+                return (
+                  <div key={g.id}>
+                    <button type="button" onClick={() => folds.toggle(g.id, hasActive)} aria-expanded={shown} className="press flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2.5 text-left text-[0.92rem] font-semibold text-shell-muted hover:bg-shell-hover hover:text-shell-text" data-testid={`drawer-group-${g.id}`}>
+                      <ChevronRight size={18} className={cx("shrink-0 transition-transform", shown && "rotate-90")} aria-hidden />
+                      <span className="min-w-0 flex-1">{g.label}</span>
+                      {!shown && sum > 0 ? (
+                        <span className="num grid h-6 min-w-[1.5rem] shrink-0 place-items-center rounded-full bg-solid px-1.5 text-[0.74rem] font-bold text-white" aria-label={`${sum}건`}>
+                          {sum}
+                        </span>
+                      ) : (
+                        <span className="num text-[0.78rem] font-medium">{g.items.length}</span>
+                      )}
+                    </button>
+                    {shown && <div className="ml-3 border-l border-shell-line pl-1.5">{g.items.map(row)}</div>}
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </nav>
         <p className="border-t border-shell-line px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] text-[0.72rem] text-shell-muted">{IS_LIVE ? (role === "ceo" || role === "manager" ? "운영 DB · 규칙 기반 진단" : (db?.company.name ?? "")) : "DEMO · 가상 시연 데이터 · 규칙 기반 진단"}</p>
       </div>
@@ -447,13 +484,15 @@ function AccessGate({ children }: { children: ReactNode }) {
 
 /**
  * 화면 제목. 제목 위 한 줄은 모든 화면이 같은 규칙 (D-66):
- * 메뉴 묶음 이름(운영·고객·정산·AX·성과·관리) → DEMO 표시(시연판에서만) → 화면별 추가 정보(eyebrow).
+ * 메뉴 묶음 이름(현장 기록·분석·성과·관리·문서 — 본사의 자주 쓰는 메뉴는 없음 · D-104) → DEMO 표시(시연판에서만) → 화면별 추가 정보(eyebrow).
  * 화면마다 DEMO 표시를 제목 위·오른쪽·본문 등 제각각 두던 것을 여기 한 곳으로 모았다.
  */
-export function PageHeader({ eyebrow, title, desc, right, className, group = true }: { eyebrow?: ReactNode; title: ReactNode; desc?: ReactNode; right?: ReactNode; className?: string; group?: boolean }) {
+export function PageHeader({ eyebrow, title, sub, desc, right, className, group = true }: { eyebrow?: ReactNode; title: ReactNode; /** 제목 바로 아래 한 줄 (접지 않음) */ sub?: ReactNode; desc?: ReactNode; right?: ReactNode; className?: string; group?: boolean }) {
   const pathname = usePathname() ?? "";
+  const role = useRole();
   const item = NAV.find((n) => pathname === n.href || pathname.startsWith(n.href + "/"));
-  const groupLabel = group && item ? GROUPS.find((g) => g.id === item.group)?.label : undefined;
+  // 본사의 ‘자주 쓰는 메뉴’ 화면은 묶음 이름을 달지 않는다 — 메뉴에서 찾는 자리만 알려 준다 (D-104)
+  const groupLabel = group ? menuGroupLabel(role, item) : undefined;
   const hasLine = !!groupLabel || !IS_LIVE || !!eyebrow;
   return (
     <div className={cx("flex flex-col gap-3 @min-[760px]:flex-row @min-[760px]:items-end @min-[760px]:justify-between", className)}>
@@ -466,9 +505,44 @@ export function PageHeader({ eyebrow, title, desc, right, className, group = tru
           </p>
         )}
         <h1 className="mt-0.5 text-[1.55rem] @min-[760px]:text-[1.85rem] font-extrabold leading-tight tracking-[-0.01em] text-ink">{title}</h1>
-        {desc && <p className="mt-1.5 max-w-3xl text-[0.9rem] text-ink-3">{desc}</p>}
+        {sub && <div className="mt-1.5">{sub}</div>}
+        {desc && <PageDesc>{desc}</PageDesc>}
       </div>
       {right && <div className="flex flex-wrap items-center gap-2">{right}</div>}
+    </div>
+  );
+}
+
+/**
+ * 화면 설명 (D-104) — 본사 화면은 한 줄만 보이고, 길면 ‘자세히’로 펼친다.
+ * 휴대폰 첫 화면의 1/4을 설명이 차지하던 문제. 현장 직원·발주처 화면은 그대로 다 보이고, 인쇄할 때도 다 나온다.
+ */
+function PageDesc({ children }: { children: ReactNode }) {
+  const role = useRole();
+  const hq = role === "ceo" || role === "manager";
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !hq || open) return;
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [hq, open, children]);
+  if (!hq) return <p className="mt-1.5 max-w-3xl text-[0.9rem] text-ink-3">{children}</p>;
+  return (
+    <div className="mt-1.5 flex max-w-3xl items-start gap-2">
+      <p ref={ref} className={cx("min-w-0 flex-1 text-[0.9rem] text-ink-3 print:line-clamp-none", !open && "line-clamp-1")} data-testid="page-desc">
+        {children}
+      </p>
+      {(long || open) && (
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="no-print press shrink-0 rounded-md px-1 text-[0.85rem] font-semibold leading-[1.35rem] text-theme-ink hover:underline" data-testid="page-desc-toggle">
+          {open ? "접기" : "자세히"}
+        </button>
+      )}
     </div>
   );
 }

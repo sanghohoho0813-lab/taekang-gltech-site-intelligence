@@ -4,16 +4,16 @@ import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Building2, CircleDollarSign, TrendingUp, Receipt, ShieldAlert, ChevronRight, ClipboardPen, ArrowRight } from "lucide-react";
 import { useDb, useRole } from "@/lib/data/store";
-import { useFinancials, usePortfolio, useSignals, siteHealth, userLabel } from "@/lib/data/hooks";
+import { useFinancials, useMe, usePortfolio, useSignals, siteHealth, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Button, Card, CardHeader, CountUp, EmptyState, PageSkeleton, ProgressBar, SeverityBadge, cx } from "@/components/ui/primitives";
 import { AiReadyButton, Freshness, HealthPill, MethodChip, ProgressRing, StatCard } from "@/components/domain/Widgets";
 import { BillingBars, MarginBars } from "@/components/domain/Charts";
-import { fmtEok, fmtMan, fmtPct, fmtPp, fmtRelative } from "@/lib/domain/format";
+import { fmtEok, fmtMan, fmtPct, fmtPp, fmtRelative, todayIso } from "@/lib/domain/format";
 import { CATEGORY_LABEL, RULE_LABEL } from "@/lib/domain/labels";
 import { EasyHome } from "@/components/easy/EasyHome";
 import { TodayReports } from "@/components/domain/TodayReports";
-import { PendingBoard } from "@/components/domain/PendingBoard";
+import { PendingBoard, usePendingItems } from "@/components/domain/PendingBoard";
 import { PayrollDashCard } from "@/components/admin/PayrollDashCard";
 import { IS_LIVE, BASE_LABEL } from "@/lib/mode";
 import { serverStatus } from "@/lib/browser/push";
@@ -30,12 +30,55 @@ function CeoDashboard() {
   const fin = useFinancials(db);
   const total = usePortfolio(db);
   const signals = useSignals(db);
+  const me = useMe();
   const [tab, setTab] = useState<"all" | "risk" | "ok">("all");
 
   const baselineProfit = useMemo(() => (db ? Object.values(db.baseline).reduce((s, b) => s + b.expectedProfit, 0) : 0), [db]);
   const baselineAdj = useMemo(() => (db ? Object.values(db.baseline).reduce((s, b) => s + b.adjustedContract, 0) : 0), [db]);
 
   if (!db || !total) return <PageSkeleton />;
+  return <CeoDashboardBody db={db} total={total} fin={fin} signals={signals} me={me} tab={tab} setTab={setTab} baselineProfit={baselineProfit} baselineAdj={baselineAdj} role={role} />;
+}
+
+/** 인사 — 이름이 없으면 ‘안녕하세요’만 */
+function greetingOf(user: { name: string; title?: string } | undefined) {
+  if (!user?.name) return "안녕하세요";
+  return `안녕하세요, ${user.name}${user.title ? ` ${user.title}` : ""}님`;
+}
+
+/** ‘12월 24일 (목)’ — 한국 날짜 기준 */
+function dayLabel(iso: string) {
+  const [, m, d] = iso.split("-").map(Number);
+  const w = "일월화수목금토"[new Date(`${iso}T00:00:00Z`).getUTCDay()];
+  return `${m}월 ${d}일 (${w})`;
+}
+
+function CeoDashboardBody({
+  db,
+  total,
+  fin,
+  signals,
+  me,
+  tab,
+  setTab,
+  baselineProfit,
+  baselineAdj,
+  role,
+}: {
+  db: NonNullable<ReturnType<typeof useDb>>;
+  total: NonNullable<ReturnType<typeof usePortfolio>>;
+  fin: ReturnType<typeof useFinancials>;
+  signals: ReturnType<typeof useSignals>;
+  me: ReturnType<typeof useMe>;
+  tab: "all" | "risk" | "ok";
+  setTab: (t: "all" | "risk" | "ok") => void;
+  baselineProfit: number;
+  baselineAdj: number;
+  role: ReturnType<typeof useRole>;
+}) {
+  // 처리 대기는 한 번만 센다 — 맨 위 숫자와 아래 ‘처리 대기’가 같은 목록 (D-104)
+  const pending = usePendingItems(db);
+  const todo = pending.reduce((a, b) => a + b.n, 0);
 
   const high = signals.filter((s) => s.severity === "high").length;
   const medium = signals.filter((s) => s.severity === "medium").length;
@@ -51,17 +94,18 @@ function CeoDashboard() {
 
   return (
     <PageBody>
+      {/* 맨 위는 홍보 문구 대신 인사·날짜·오늘 처리할 일 (D-104) — 매일 여는 화면이라 할 일이 먼저 보이게 */}
       <PageHeader
         group={false}
-        eyebrow="건설의 오늘을, 더 나은 내일로"
-        title={
-          <span className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-            <span>
-              태강지엘텍 <span className="text-theme-ink">AX</span>
-            </span>
-            <span className="hidden h-7 w-px self-center bg-line-strong @min-[760px]:block" aria-hidden />
-            <span className="text-[0.9rem] font-semibold leading-snug text-ink-3 @min-[760px]:max-w-[22rem]">현장 원가 한 번 입력 → 손익·위험·조치까지 이어지는 현장 수익관리</span>
-          </span>
+        title={<span data-testid="dash-greeting">{greetingOf(me.user)}</span>}
+        sub={
+          <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.92rem] text-ink-2" data-testid="dash-today">
+            <span className="font-semibold">{dayLabel(todayIso())}</span>
+            <a href="#pending" className={cx("press inline-flex items-center gap-1 rounded-full px-3 py-1 font-bold", todo ? "bg-err-bg text-err" : "bg-ok-bg text-ok")} data-testid="dash-todo">
+              {todo ? `오늘 처리할 일 ${todo}건` : "오늘 처리할 일 없음"}
+              <ChevronRight size={15} aria-hidden />
+            </a>
+          </p>
         }
         right={
           <>
@@ -229,7 +273,7 @@ function CeoDashboard() {
 
       </div>
 
-      <PendingBoard db={db} />
+      <PendingBoard items={pending} />
       <TodayReports db={db} />
       {/* 실제 노무비 (D-99) — 노무비 명세서를 올린 회사에만 보인다 */}
       <PayrollDashCard db={db} />
