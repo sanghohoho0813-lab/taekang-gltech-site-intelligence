@@ -113,7 +113,7 @@ test("7 Theme 실제 전환 + 글자 크기 + 모바일 프레임 테마 공유"
 test("CSV 검증 오류 표시 → 정상 가져오기 → 손익 반영, Demo Reset 복구", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await freshStart(page);
-  await page.goto("/settings");
+  await page.goto("/settings#data");
   const input = page.getByTestId("csv-input");
   await input.fill("site_code,date,category,amount,forecast_impact,reason,note\nTK-DEMO-X,2026-13-01,metal,-5,maybe,why,");
   await expect(page.getByTestId("csv-result")).toContainText("오류");
@@ -142,6 +142,7 @@ test("되돌리기: 보고 등록 후 되돌리면 손익 원복 / 튜토리얼 
   await expect(page.getByTestId("m-eac")).toContainText("8.5억 원");
 
   await page.goto("/settings");
+  await page.getByTestId("fold-demo-toggle").click();
   await page.getByTestId("tutorial-replay").click();
   await expect(page.getByTestId("tour-panel")).toBeVisible();
   for (let i = 0; i < 3; i++) await page.getByTestId("tour-next").click();
@@ -674,7 +675,7 @@ test("합계 카드 = 아래 표 (D-61): 기성·수금 합계는 현장별 표�
   near(await value("profit"), await col(4));
   near(await value("billed"), await col(5));
   near(await value("outstanding"), await col(8));
-  near(won(await card("outstanding").locator("b").innerText()), await col(7));
+  near(won(await card("outstanding").locator("b").filter({ visible: true }).innerText()), await col(7));
 
   await page.goto("/attendance");
   const head = await page.getByTestId("att-flags").locator("h2, h3").first().innerText();

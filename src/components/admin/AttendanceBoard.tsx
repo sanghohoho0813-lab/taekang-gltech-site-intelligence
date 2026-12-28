@@ -215,7 +215,7 @@ export function AttendanceBoard() {
           const crew = siteCrew(db, s, date);
           return (
             <Card key={s.id} className="@container" data-testid="att-site" data-site={s.id}>
-              <CardHeader
+              <CardHeader subFull
                 title={s.shortName}
                 sub={
                   s.geo ? (
@@ -334,7 +334,7 @@ export function AttendanceBoard() {
       </Card>
 
       <Card className="@container" data-testid="att-month">
-        <CardHeader
+        <CardHeader subFull
           title={`${date.slice(0, 7).replace("-", "년 ")}월 합계${monthTo < monthEnd ? ` (${Number(monthTo.slice(8))}일까지 · 진행 중)` : ""}`}
           sub="급여·공수 정산 근거 — 퇴근 누락·현장 밖·위치 없음은 사람에게 확인 후 정산하세요"
           right={

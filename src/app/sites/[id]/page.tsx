@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { ClipboardPen, ChevronLeft, MapPin, CalendarDays, Info, Handshake, ShieldAlert, Image as ImageIcon, FileText, QrCode, Wrench } from "lucide-react";
 import { useMe, useSignals, siteHealth, useFinancials, userLabel } from "@/lib/data/hooks";
 import { PageBody } from "@/components/shell/AppShell";
-import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, EmptyState, KeyValue, Notice, PageSkeleton, ProgressBar, SeverityBadge, cx } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardHeader, CountUp, DemoBadge, EmptyState, KeyValue, Notice, PageSkeleton, ProgressBar, SeverityBadge, cx, useOlder } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { Facade } from "@/components/domain/Facade";
 import { Donut, ProfitStack } from "@/components/domain/Charts";
@@ -438,7 +438,7 @@ function DefectSummary({ db, site }: { db: DemoDB; site: Site }) {
   const links = (db.intakes ?? []).filter((i) => i.siteId === site.id && !i.closedAt);
   return (
     <Card className="@min-[900px]:col-span-2" data-testid="site-defects">
-      <CardHeader
+      <CardHeader subFull
         title="하자보수"
         sub={st.total ? `진행 중 ${st.open}건 · 본사 할 일 ${st.hqTodo}건${st.overdue ? ` · 기한 지남 ${st.overdue}건` : ""}${st.waiting ? ` · 확인 대기 ${st.waiting}건` : ""} · 끝남 ${st.confirmed}건` : "아직 들어온 하자가 없습니다"}
         right={
@@ -549,7 +549,7 @@ function ProgressTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: 
   return (
     <div className="space-y-5">
     <Card>
-      <CardHeader title="공정 진행" sub={canSeeMoney ? `물리적 공정률 ${site.progressPct}% · 원가 진척률 ${fmtPct(f.costProgressPct)} (차이 ${fmtPp(f.costProgressPct - site.progressPct)})` : `공정률 ${site.progressPct}%`} />
+      <CardHeader subFull title="공정 진행" sub={canSeeMoney ? `물리적 공정률 ${site.progressPct}% · 원가 진척률 ${fmtPct(f.costProgressPct)} (차이 ${fmtPp(f.costProgressPct - site.progressPct)})` : `공정률 ${site.progressPct}%`} />
       <ul className="divide-y divide-line px-5 pb-3">
         {site.stages.map((st) => (
           <li key={st.id} className="grid gap-1 py-3 @min-[560px]:grid-cols-[1fr_14rem] @min-[560px]:items-center">
@@ -581,6 +581,7 @@ function ProgressTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: 
 function ReportsTab({ db, site }: { db: DemoDB; site: Site }) {
   // 엑셀로 옮긴 지난 공정 기록은 ‘공정’ 탭의 공정 진행 이력에서 본다 — 보고·사진 목록은 실제 현장 보고만 (D-71)
   const reports = db.reports.filter((r) => r.siteId === site.id && !r.importBatchId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const older = useOlder(reports, { testId: "site-reports-older" });
   return (
     <Card>
       <CardHeader title="현장 보고·사진" sub={IS_LIVE ? "현장 보고에 첨부된 사진" : "사진은 이 브라우저 DEMO 저장소에 저장된 첨부만 표시"} />
@@ -588,11 +589,11 @@ function ReportsTab({ db, site }: { db: DemoDB; site: Site }) {
         <EmptyState icon={<ImageIcon size={28} />} title="보고가 없습니다." />
       ) : (
         <ul className="divide-y divide-line px-5 pb-3">
-          {reports.map((r) => {
+          {reports.map((r, i) => {
             const photos = db.photos.filter((p) => r.photoIds.includes(p.id));
             const costs = db.costEntries.filter((e) => r.costEntryIds.includes(e.id));
             return (
-              <li key={r.id} className={cx("py-3", r.status === "voided" && "opacity-60")} data-testid="site-report">
+              <li key={r.id} className={cx("py-3", r.status === "voided" && "opacity-60", older.cls(i))} data-testid="site-report">
                 <p className="flex flex-wrap items-center gap-1.5 text-[0.75rem] text-ink-3">
                   {fmtDate(r.reportDate)} · {userLabel(db, r.createdBy)} · {fmtRelative(r.createdAt)}
                   {r.status === "voided" && <Badge>되돌림</Badge>}
@@ -622,6 +623,7 @@ function ReportsTab({ db, site }: { db: DemoDB; site: Site }) {
           })}
         </ul>
       )}
+      {older.button}
     </Card>
   );
 }
@@ -646,7 +648,7 @@ function ContractTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancial
         </dl>
       </Card>
       <Card>
-        <CardHeader title="변경공사" sub={unclaimed.length ? `청구 안 한 설계변경 추가 원가 ${unclaimed.length}건 ${fmtMan(unclaimed.reduce((a, e) => a + e.amount, 0))} · ‘승인’된 금액만 계약에 반영` : "‘승인’된 금액만 계약에 반영"} right={<Link href="/finance#co-board"><Button size="sm">청구·회수에서 처리</Button></Link>} />
+        <CardHeader subFull title="변경공사" sub={unclaimed.length ? `청구 안 한 설계변경 추가 원가 ${unclaimed.length}건 ${fmtMan(unclaimed.reduce((a, e) => a + e.amount, 0))} · ‘승인’된 금액만 계약에 반영` : "‘승인’된 금액만 계약에 반영"} right={<Link href="/finance#co-board"><Button size="sm">청구·회수에서 처리</Button></Link>} />
         {cos.length === 0 ? (
           <EmptyState title="변경공사가 없습니다." />
         ) : (
@@ -684,18 +686,21 @@ function fmtWonEok(v: number) {
 }
 
 function BillingTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancials }) {
-  const bills = db.billings.filter((b) => b.siteId === site.id);
-  const pays = db.payments.filter((p) => p.siteId === site.id);
+  // 최근 것부터 — 아직 못 받은 기성은 오래됐어도 늘 보인다 (D-105)
+  const bills = db.billings.filter((b) => b.siteId === site.id).sort((a, b) => b.billedDate.localeCompare(a.billedDate));
+  const pays = db.payments.filter((p) => p.siteId === site.id).sort((a, b) => b.receivedDate.localeCompare(a.receivedDate));
   const aging = receivableAging(db, site.id);
+  const olderBills = useOlder(bills, { keep: (b) => aging.some((x) => x.billingId === b.id), testId: "site-billing-older" });
+  const olderPays = useOlder(pays, { testId: "site-payment-older" });
   return (
     <div className="grid gap-5 @min-[900px]:grid-cols-2">
       <Card>
         <CardHeader title="기성청구 (확정)" sub={`누계 ${fmtEok(f.billed)} · 청구액 ≠ 입금액`} />
         <ul className="divide-y divide-line px-5 pb-3">
-          {bills.map((b) => {
+          {bills.map((b, i) => {
             const a = aging.find((x) => x.billingId === b.id);
             return (
-              <li key={b.id} className="flex items-center justify-between py-2.5 text-[0.86rem]">
+              <li key={b.id} className={cx("flex items-center justify-between py-2.5 text-[0.86rem]", olderBills.cls(i))}>
                 <span>
                   <b>{b.round}차</b> <span className="text-ink-3">{fmtDate(b.billedDate)}</span>
                 </span>
@@ -707,17 +712,19 @@ function BillingTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancials
             );
           })}
         </ul>
+        {olderBills.button}
       </Card>
       <Card>
         <CardHeader title="입금" sub={`누계 ${fmtEok(f.received)} · 미수금 ${fmtEok(f.outstanding)}`} />
         <ul className="divide-y divide-line px-5 pb-3">
-          {pays.map((p) => (
-            <li key={p.id} className="flex items-center justify-between py-2.5 text-[0.86rem]">
+          {pays.map((p, i) => (
+            <li key={p.id} className={cx("flex items-center justify-between py-2.5 text-[0.86rem]", olderPays.cls(i))}>
               <span className="text-ink-3">{fmtDate(p.receivedDate)}</span>
               <b className="num">{fmtMan(p.amount)}</b>
             </li>
           ))}
         </ul>
+        {olderPays.button}
       </Card>
     </div>
   );
@@ -829,6 +836,7 @@ function SharesSection({ db, site }: { db: DemoDB; site: Site }) {
 
 function HistoryTab({ db, site }: { db: DemoDB; site: Site }) {
   const logs = db.activityLogs.filter((l) => l.siteId === site.id);
+  const older = useOlder(logs, { limit: 10, testId: "site-history-older" });
   return (
     <Card>
       <CardHeader title="활동 이력" sub="모든 변경은 시간·사용자와 함께 기록" />
@@ -836,8 +844,8 @@ function HistoryTab({ db, site }: { db: DemoDB; site: Site }) {
         <EmptyState title="이력이 없습니다." />
       ) : (
         <ol className="relative mx-5 mb-4 border-l-2 border-line pl-4">
-          {logs.map((l) => (
-            <li key={l.id} className="relative py-2">
+          {logs.map((l, i) => (
+            <li key={l.id} className={cx("relative py-2", older.cls(i))}>
               <span className="absolute -left-[1.42rem] top-3.5 size-2.5 rounded-full bg-active" aria-hidden />
               <p className="text-[0.74rem] text-ink-3 num">{fmtDateTime(l.at)} · {userLabel(db, l.by)}</p>
               <p className="text-[0.86rem] text-ink">{l.summary}</p>
@@ -845,6 +853,7 @@ function HistoryTab({ db, site }: { db: DemoDB; site: Site }) {
           ))}
         </ol>
       )}
+      {older.button}
     </Card>
   );
 }

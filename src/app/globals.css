@@ -515,45 +515,51 @@ html[data-font="xl"] .tile-grid {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* 넓은 표 → 휴대폰에서는 한 사람씩 카드처럼 (칸 이름을 앞에 붙임 · D-67). <td data-label="…">, 한 줄 전체는 .stack-full */
-@container (max-width: 759px) {
-  .stack-table,
-  .stack-table tbody,
-  .stack-table td {
-    display: block;
-  }
-  .stack-table {
-    min-width: 0 !important;
-  }
-  .stack-table thead {
-    display: none;
-  }
-  .stack-table tr {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.2rem 0.9rem;
-    padding: 0.7rem 1.25rem;
-  }
-  .stack-table td {
-    padding: 0 !important;
-    text-align: left !important;
-    min-width: 0;
-    overflow-wrap: anywhere;
-  }
-  .stack-table td.stack-full {
-    grid-column: 1 / -1;
-  }
-  .stack-table td[data-label]::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 0.72rem;
-    font-weight: 600;
-    color: var(--color-ink-3);
-  }
-}
-@media print {
-  .stack-table thead {
-    display: table-header-group !important;
+/* 넓은 표 → 휴대폰에서는 한 줄씩 카드처럼 (칸 이름을 앞에 붙임 · D-67). <td data-label="…">, 한 줄 전체는 .stack-full
+   화면에서만 — A4 폭이 760px보다 좁아 인쇄물까지 카드로 나오던 문제 (D-105) */
+@media screen {
+  @container (max-width: 759px) {
+    .stack-table,
+    .stack-table tbody,
+    .stack-table td {
+      display: block;
+    }
+    .stack-table {
+      min-width: 0 !important;
+    }
+    .stack-table thead {
+      display: none;
+    }
+    .stack-table tr {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.2rem 0.9rem;
+      padding: 0.7rem 1.25rem;
+    }
+    .stack-table td {
+      padding: 0 !important;
+      text-align: left !important;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    .stack-table td.stack-full {
+      grid-column: 1 / -1;
+    }
+    .stack-table td[data-label]::before {
+      content: attr(data-label);
+      display: block;
+      font-size: 0.72rem;
+      font-weight: 600;
+      color: var(--color-ink-3);
+    }
+    /* 값이 없는 칸(‘—’)은 카드에서 뺀다 (D-105) */
+    .stack-table td.stack-skip {
+      display: none;
+    }
+    /* 이미 안쪽 여백이 있는 자리 */
+    .stack-table.stack-inset tr {
+      padding-inline: 0;
+    }
   }
 }
 

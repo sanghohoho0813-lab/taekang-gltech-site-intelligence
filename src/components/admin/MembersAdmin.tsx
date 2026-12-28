@@ -303,7 +303,7 @@ function SignupsCard({ db, me, signups, rejected, loaded, onApprove, onDone }: {
   const when = (iso?: string) => (iso ? fmtDateTime(iso) : "");
   return (
     <Card id="signups" className="scroll-mt-24" data-testid="signups-card">
-      <CardHeader
+      <CardHeader subFull
         title={signups.length ? `가입 신청 ${signups.length}건 — 승인 대기` : "가입 신청"}
         sub={me.approver ? "승인하면 역할·현장을 정하고 바로 로그인할 수 있게 됩니다. 모르는 사람이면 ‘승인 안 함’ — 로그인할 수 없습니다." : "가입 승인은 가입 승인 담당(대표 권한 또는 지정된 본사관리자)만 할 수 있습니다."}
       />

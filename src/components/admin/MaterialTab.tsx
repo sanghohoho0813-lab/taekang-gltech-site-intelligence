@@ -14,7 +14,7 @@ import { toCsv } from "@/lib/domain/csv";
 import type { DemoDB, MaterialMoveKind, Site } from "@/lib/domain/types";
 import { activeItems, fmtQty, materialRows, MATERIAL_FLAG_LABEL, MOVE_LABEL, siteInstallPct } from "@/lib/domain/material";
 import { fmtDate, fmtDateTime, fmtPct, todayIso } from "@/lib/domain/format";
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, ProgressBar, cx, inputCls } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, ProgressBar, cx, inputCls, useOlder } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { IS_LIVE } from "@/lib/mode";
@@ -31,6 +31,8 @@ export function MaterialTab({ db, site }: { db: DemoDB; site: Site }) {
   const install = siteInstallPct(db, site.id);
   const items = site.materials ?? [];
   const moves = (db.materialMoves ?? []).filter((m) => m.siteId === site.id).sort((a, b) => b.at.localeCompare(a.at));
+  const shownMoves = moves.slice(0, 40);
+  const older = useOlder(shownMoves, { testId: "material-older" });
   const itemOf = (id: string) => items.find((i) => i.id === id);
 
   const csv = () => {
@@ -139,13 +141,13 @@ export function MaterialTab({ db, site }: { db: DemoDB; site: Site }) {
             }
           />
           <ul className="divide-y divide-line px-5 pb-3" data-testid="material-moves">
-            {moves.slice(0, 40).map((m) => {
+            {shownMoves.map((m, i) => {
               const it = itemOf(m.itemId);
               const photo = m.photoId ? db.photos.find((p) => p.id === m.photoId) : undefined;
               // 현장 직원은 오늘 남긴 본인 기록만 (서버도 같은 규칙)
               const canVoid = !m.voided && (isHq || (m.by === userId && m.workDate === todayIso()));
               return (
-                <li key={m.id} className={cx("flex flex-wrap items-center gap-3 py-2.5", m.voided && "opacity-60")} data-testid="material-move" data-voided={m.voided ? "1" : "0"}>
+                <li key={m.id} className={cx("flex flex-wrap items-center gap-3 py-2.5", m.voided && "opacity-60", older.cls(i))} data-testid="material-move" data-voided={m.voided ? "1" : "0"}>
                   {photo && (
                     // eslint-disable-next-line @next/next/no-img-element
                     <img src={photo.dataUrl} alt={photo.caption} className="size-12 shrink-0 rounded-lg border border-line object-cover" />
@@ -180,6 +182,7 @@ export function MaterialTab({ db, site }: { db: DemoDB; site: Site }) {
               );
             })}
           </ul>
+          {older.button}
         </Card>
       )}
 

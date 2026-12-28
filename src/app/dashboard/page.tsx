@@ -2,11 +2,11 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
-import { Building2, CircleDollarSign, TrendingUp, Receipt, ShieldAlert, ChevronRight, ClipboardPen, ArrowRight } from "lucide-react";
+import { Building2, CircleDollarSign, TrendingUp, Receipt, ShieldAlert, ChevronRight, ClipboardPen, ArrowRight, ChartNoAxesColumn } from "lucide-react";
 import { useDb, useRole } from "@/lib/data/store";
 import { useFinancials, useMe, usePortfolio, useSignals, siteHealth, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Button, Card, CardHeader, CountUp, EmptyState, PageSkeleton, ProgressBar, SeverityBadge, cx } from "@/components/ui/primitives";
+import { Button, Card, CardHeader, CountUp, EmptyState, Fold, PageSkeleton, ProgressBar, SeverityBadge, cx, useOlder } from "@/components/ui/primitives";
 import { AiReadyButton, Freshness, HealthPill, MethodChip, ProgressRing, StatCard } from "@/components/domain/Widgets";
 import { BillingBars, MarginBars } from "@/components/domain/Charts";
 import { fmtEok, fmtMan, fmtPct, fmtPp, fmtRelative, todayIso } from "@/lib/domain/format";
@@ -88,6 +88,8 @@ function CeoDashboardBody({
   const sites = db.sites
     .map((s) => ({ s, f: fin[s.id], h: siteHealth(signals, s.id) }))
     .filter(({ h }) => (tab === "all" ? true : tab === "risk" ? h === "high" || h === "medium" : h === "ok" || h === "low"));
+  // 휴대폰 목록: 현장이 많으면 앞의 5곳만, 주의·경고 현장은 늘 보인다 (D-105)
+  const olderSites = useOlder(sites, { keep: ({ h }) => h === "high" || h === "medium", noun: "곳", testId: "dash-sites-older" });
   // 최근 것부터 (자료를 가져오거나 시연 데이터가 섞여도 순서가 맞게 · D-69 점검 반영)
   const recentReports = db.reports.filter((r) => r.status === "submitted" && !r.importBatchId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
   const longReceivable = signals.filter((s) => s.rule === "RECEIVABLE_OVERDUE").length;
@@ -118,6 +120,9 @@ function CeoDashboardBody({
       <Freshness />
 
       {IS_LIVE && <GettingStarted db={db} role={role} />}
+
+      {/* 할 일이 먼저 (D-105) — 휴대폰에서 두 화면 아래에 있던 것을 맨 위로 */}
+      <PendingBoard items={pending} />
 
       <div className="stagger grid gap-3 @min-[1080px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.6fr)]" data-tour="kpi-strip" data-testid="kpi-strip">
         <ProfitHero
@@ -154,7 +159,7 @@ function CeoDashboardBody({
         <Card className="@container">
           <CardHeader
             title="현장별 손익 현황"
-            sub={`기준(${BASE_LABEL}) 평균 이익률 ${fmtPct(baseMargin)} → 현재 ${fmtPct(total.marginPct)} · 단위 억 원, 부가세 별도`}
+            sub={`평균 이익률 ${fmtPct(baseMargin)} → ${fmtPct(total.marginPct)} · 기준 ${BASE_LABEL} · 단위 억 원, 부가세 별도`}
             right={
               <div className="flex gap-1" role="tablist" aria-label="현장 필터">
                 {(
@@ -182,8 +187,8 @@ function CeoDashboardBody({
           ) : (
             <>
             <ul className="divide-y divide-line border-t border-line @min-[44rem]:hidden" data-testid="site-list-mobile">
-              {sites.map(({ s, f, h }) => (
-                <li key={s.id}>
+              {sites.map(({ s, f, h }, i) => (
+                <li key={s.id} className={olderSites.cls(i)}>
                   <Link href={`/sites/${s.id}`} className="row-hover block px-5 py-3.5">
                     <span className="flex items-center justify-between gap-2">
                       <span className="min-w-0">
@@ -217,6 +222,7 @@ function CeoDashboardBody({
                 </li>
               ))}
             </ul>
+            {olderSites.button && <div className="border-t border-line pt-3 @min-[44rem]:hidden">{olderSites.button}</div>}
             <div className="hidden overflow-x-auto scroll-thin @min-[44rem]:block">
               <table className="w-full min-w-[44rem] text-[0.86rem]" data-testid="site-table">
                 <thead>
@@ -273,12 +279,11 @@ function CeoDashboardBody({
 
       </div>
 
-      <PendingBoard items={pending} />
       <TodayReports db={db} />
       {/* 실제 노무비 (D-99) — 노무비 명세서를 올린 회사에만 보인다 */}
       <PayrollDashCard db={db} />
 
-      <div className="grid gap-5 @min-[760px]:grid-cols-2 @min-[1080px]:grid-cols-3">
+      <div className="grid items-start gap-5 @min-[900px]:grid-cols-2">
         <Card>
           <CardHeader
             title="위험 알림"
@@ -330,30 +335,6 @@ function CeoDashboardBody({
           </div>
         </Card>
         <Card>
-          <CardHeader title="현장별 예상이익률" sub="계획(계약 시 실행예산 기준) vs 현재" />
-          <div className="px-5 pb-5">
-            {/* 첫날(현장 없음)에는 범례만 남던 빈 그래프 대신 무엇을 하면 채워지는지 (D-77 리허설) */}
-            {db.sites.length === 0 ? (
-              <EmptyState title="아직 등록한 현장이 없습니다" desc="‘운영 관리 → 현장’에서 계약금액·실행예산을 넣으면 현장별 계획·현재 이익률 막대가 생깁니다." />
-            ) : (
-              <MarginBars rows={db.sites.map((s) => ({ label: s.shortName, planned: fin[s.id].plannedMarginPct, current: fin[s.id].marginPct }))} target={db.thresholds.targetMarginPct} />
-            )}
-          </div>
-        </Card>
-        <Card>
-          <CardHeader title="기성·수금 현황" sub="확정 기성청구액과 실제 입금액은 다른 개념입니다" />
-          <div className="px-5 pb-5">
-            {db.sites.every((s) => fin[s.id].billed === 0 && fin[s.id].received === 0) ? (
-              <EmptyState
-                title="아직 확정 기성·입금 기록이 없습니다"
-                desc={db.sites.length === 0 ? "현장을 등록한 뒤 ‘기성·수금’에서 기성청구·입금을 넣으면 현장별 막대가 생깁니다." : "‘기성·수금’에서 기성청구·입금을 넣거나, 지난 기록은 ‘자료 이관·점검’에서 엑셀로 가져오면 막대가 생깁니다."}
-              />
-            ) : (
-              <BillingBars rows={db.sites.map((s) => ({ label: s.shortName, billed: fin[s.id].billed, received: fin[s.id].received, outstanding: fin[s.id].outstanding }))} />
-            )}
-          </div>
-        </Card>
-        <Card className="@min-[760px]:col-span-2 @min-[1080px]:col-span-3">
           <CardHeader
             title="최근 현장 보고"
             right={
@@ -392,6 +373,36 @@ function CeoDashboardBody({
           </ul>
         </Card>
       </div>
+
+      {/* 위 표·카드와 같은 숫자의 그림 — 겹쳐 보이던 것을 접었다. 열어 두면 이 기기가 기억한다 (D-105) */}
+      <Fold id="charts" title="그래프로 보기" hint="현장별 이익률(계획·현재) · 기성·수금" icon={<ChartNoAxesColumn size={20} />} remember>
+        <div className="grid gap-5 @min-[760px]:grid-cols-2">
+          <Card>
+            <CardHeader title="현장별 예상이익률" sub="계획(계약 시 실행예산 기준) vs 현재" />
+            <div className="px-5 pb-5">
+              {/* 첫날(현장 없음)에는 범례만 남던 빈 그래프 대신 무엇을 하면 채워지는지 (D-77 리허설) */}
+              {db.sites.length === 0 ? (
+                <EmptyState title="아직 등록한 현장이 없습니다" desc="‘운영 관리 → 현장’에서 계약금액·실행예산을 넣으면 현장별 계획·현재 이익률 막대가 생깁니다." />
+              ) : (
+                <MarginBars rows={db.sites.map((s) => ({ label: s.shortName, planned: fin[s.id].plannedMarginPct, current: fin[s.id].marginPct }))} target={db.thresholds.targetMarginPct} />
+              )}
+            </div>
+          </Card>
+          <Card>
+            <CardHeader title="기성·수금 현황" sub="확정 기성청구액과 실제 입금액은 다른 개념입니다" />
+            <div className="px-5 pb-5">
+              {db.sites.every((s) => fin[s.id].billed === 0 && fin[s.id].received === 0) ? (
+                <EmptyState
+                  title="아직 확정 기성·입금 기록이 없습니다"
+                  desc={db.sites.length === 0 ? "현장을 등록한 뒤 ‘기성·수금’에서 기성청구·입금을 넣으면 현장별 막대가 생깁니다." : "‘기성·수금’에서 기성청구·입금을 넣거나, 지난 기록은 ‘자료 이관·점검’에서 엑셀로 가져오면 막대가 생깁니다."}
+                />
+              ) : (
+                <BillingBars rows={db.sites.map((s) => ({ label: s.shortName, billed: fin[s.id].billed, received: fin[s.id].received, outstanding: fin[s.id].outstanding }))} />
+              )}
+            </div>
+          </Card>
+        </div>
+      </Fold>
 
       <p className="text-[0.75rem] text-ink-3">
         {IS_LIVE ? (

@@ -26,7 +26,7 @@ const asRole = (page: Page, role: string) => page.evaluate(([pk, r]) => localSto
 
 test("개인위치정보: 대표 규칙 → 관리자 지도 숨김 → 직원 동의 조건 → 내 위치 기록에서 그만두기 → 본사 현황", async ({ page }) => {
   await start(page);
-  await page.goto("/settings"); // DEMO: 설정 화면 · LIVE: 운영 관리 → 개인위치정보
+  await page.goto("/settings#privacy"); // DEMO: 설정 화면(접힌 묶음) · LIVE: 운영 관리 → 개인위치정보
   const box = page.getByTestId("admin-privacy");
   await expect(box).toContainText("보관 기간이 정해지지 않았습니다");
   // 대표: 1년 · 대표만
@@ -48,7 +48,7 @@ test("개인위치정보: 대표 규칙 → 관리자 지도 숨김 → 직원 �
   await page.goto("/attendance");
   await expect(page.getByTestId("att-flag-outside")).toContainText("정우진");
   await expect(page.locator(PERSON_MAP)).toHaveCount(0);
-  await page.goto("/settings"); // DEMO: 설정 화면 · LIVE: 운영 관리 → 개인위치정보
+  await page.goto("/settings#privacy"); // DEMO: 설정 화면(접힌 묶음) · LIVE: 운영 관리 → 개인위치정보
   await expect(page.getByTestId("admin-privacy")).toContainText("대표만 바꿀 수 있음");
   await expect(page.getByTestId("privacy-save")).toHaveCount(0);
   await expect(page.getByTestId("privacy-stats")).toHaveCount(0);
@@ -84,7 +84,7 @@ test("개인위치정보: 대표 규칙 → 관리자 지도 숨김 → 직원 �
   // 본사(대표): 최성민 ‘동의 안 함’, 좌표 0건 / 정우진은 그대로 → 퇴사 처리로 좌표 지우기
   await asRole(page, "ceo");
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/settings"); // DEMO: 설정 화면 · LIVE: 운영 관리 → 개인위치정보
+  await page.goto("/settings#privacy"); // DEMO: 설정 화면(접힌 묶음) · LIVE: 운영 관리 → 개인위치정보
   const choi = page.locator('[data-testid="privacy-person"][data-user="u-field"]');
   await expect(choi).toContainText("동의 안 함");
   await expect(choi).toContainText("좌표 0건");

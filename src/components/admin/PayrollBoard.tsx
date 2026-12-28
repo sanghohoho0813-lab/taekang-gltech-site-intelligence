@@ -911,7 +911,7 @@ function History({ db }: { db: DemoDB }) {
   };
   return (
     <Card className="no-print mt-5">
-      <CardHeader title="올린 기록" sub="취소하면 그 명세서로 넣은 노무비가 무효가 되고, 명세서가 대신했던 노무 정산이 되살아납니다" />
+      <CardHeader subFull title="올린 기록" sub="취소하면 그 명세서로 넣은 노무비가 무효가 되고, 명세서가 대신했던 노무 정산이 되살아납니다" />
       <ul className="divide-y divide-line px-5 pb-4" data-testid="payroll-history">
         {all.map((s) => {
           const live = !s.undoneAt && !s.replacedAt;

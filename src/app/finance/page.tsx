@@ -4,7 +4,7 @@ import { useState } from "react";
 import { FilePlus2, FileSignature, TrendingUp, Wallet } from "lucide-react";
 import { useMe, useFinancials, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Button, Card, CardHeader, Field, PageSkeleton, cx, inputCls } from "@/components/ui/primitives";
+import { Button, Card, CardHeader, Field, PageSkeleton, cx, inputCls, useOlder } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { Freshness, StatCard } from "@/components/domain/Widgets";
@@ -43,18 +43,29 @@ export default function FinancePage() {
 
       {/* 숫자가 먼저, 뜻은 아래 (D-61) — 네 숫자는 서로 다른 개념이라 정의를 함께 둔다 */}
       <div className="grid grid-cols-2 gap-3 @min-[900px]:grid-cols-4" aria-label="합계와 개념 정의" data-testid="finance-totals">
-        <StatCard testId="fin-total-contract" label="변경 반영 계약금액" value={fmtEok(sum((f) => f.adjustedContract))} sub="원 계약 + 원청·발주처가 승인한 변경계약. 청구 검토·승인 대기는 제외." icon={<FileSignature size={20} />} group="growth" />
-        <StatCard testId="fin-total-profit" label="예상이익" value={fmtEok(sum((f) => f.expectedProfit))} sub="변경 반영 계약금액 − 발주처 공제 − 예상 총원가. 매출·입금과 다른 ‘준공 시 예상’ 개념." icon={<TrendingUp size={20} />} group="ax" />
-        <StatCard testId="fin-total-billed" label="기성청구액 (확정)" value={fmtEok(sum((f) => f.billed))} sub="공정 진행에 따라 발주처에 청구해 확정된 금액. 받은 돈이 아님." icon={<FilePlus2 size={20} />} group="growth" />
+        <StatCard testId="fin-total-contract" label="변경 반영 계약금액" value={fmtEok(sum((f) => f.adjustedContract))} sub={<ShortOnPhone short="승인된 변경까지 포함" full="원 계약 + 원청·발주처가 승인한 변경계약. 청구 검토·승인 대기는 제외." />} icon={<FileSignature size={20} />} group="growth" />
+        <StatCard testId="fin-total-profit" label="예상이익" value={fmtEok(sum((f) => f.expectedProfit))} sub={<ShortOnPhone short="준공할 때 예상 금액" full="변경 반영 계약금액 − 발주처 공제 − 예상 총원가. 매출·입금과 다른 ‘준공 시 예상’ 개념." />} icon={<TrendingUp size={20} />} group="ax" />
+        <StatCard testId="fin-total-billed" label="기성청구액 (확정)" value={fmtEok(sum((f) => f.billed))} sub={<ShortOnPhone short="받은 돈이 아님" full="공정 진행에 따라 발주처에 청구해 확정된 금액. 받은 돈이 아님." />} icon={<FilePlus2 size={20} />} group="growth" />
         <StatCard
           testId="fin-total-outstanding"
           label="미수금"
           value={fmtEok(sum((f) => f.outstanding))}
           sub={
-            <>
-              입금 누계 <b className="num text-ink-2">{fmtEok(sum((f) => f.received))}</b> (실제 통장에 들어온 돈). 미수금 = 확정 기성청구 − 입금{sum((f) => f.deducted) ? <> − 발주처 공제 <b className="num text-ink-2">{fmtEok(sum((f) => f.deducted))}</b></> : null}.
-              {sum((f) => f.retention) ? <> 그중 유보금 <b className="num text-ink-2">{fmtEok(sum((f) => f.retention))}</b>(나중에 받을 돈).</> : null}
-            </>
+            <ShortOnPhone
+              short={
+                <>
+                  입금 누계 <b className="num text-ink-2">{fmtEok(sum((f) => f.received))}</b>
+                  {sum((f) => f.deducted) ? <> · 발주처 공제 <b className="num text-ink-2">{fmtEok(sum((f) => f.deducted))}</b> 뺌</> : null}
+                  {sum((f) => f.retention) ? <> · 그중 유보금 <b className="num text-ink-2">{fmtEok(sum((f) => f.retention))}</b></> : null}
+                </>
+              }
+              full={
+                <>
+                  입금 누계 <b className="num text-ink-2">{fmtEok(sum((f) => f.received))}</b> (실제 통장에 들어온 돈). 미수금 = 확정 기성청구 − 입금{sum((f) => f.deducted) ? <> − 발주처 공제 <b className="num text-ink-2">{fmtEok(sum((f) => f.deducted))}</b></> : null}.
+                  {sum((f) => f.retention) ? <> 그중 유보금 <b className="num text-ink-2">{fmtEok(sum((f) => f.retention))}</b>(나중에 받을 돈).</> : null}
+                </>
+              }
+            />
           }
           icon={<Wallet size={20} />}
           group="growth"
@@ -152,49 +163,8 @@ export default function FinancePage() {
       <ChangeOrderBoard db={db} />
 
       <div className="grid gap-5 @min-[900px]:grid-cols-2">
-        <Card>
-          <CardHeader title="기성청구 이력 (확정)" />
-          {db.billings.length === 0 && <p className="px-5 pb-4 text-[0.84rem] text-ink-3">아직 확정 기성이 없습니다. 위 ‘기성청구 등록’으로 넣거나, 지난 기록은 ‘자료 이관·점검’에서 엑셀로 가져옵니다.</p>}
-          <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">
-            {[...db.billings].sort((a, b) => b.billedDate.localeCompare(a.billedDate)).map((b) => (
-              <li key={b.id} className="flex items-start justify-between gap-2 py-2" data-testid="billing-row">
-                <span>
-                  <b>{db.sites.find((s) => s.id === b.siteId)?.shortName}</b> {b.round ? `${b.round}차` : "이관"} <span className="text-ink-3">{fmtDate(b.billedDate)}</span>
-                  {b.createdAt && <span className="block text-[0.72rem] text-ink-3">입력 {fmtDateTime(b.createdAt)} {userLabel(db, b.createdBy)}</span>}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <b className="num">{fmtMan(b.amount)}</b>
-                  <VoidMoneyButton db={db} kind="billing" rec={b} />
-                </span>
-              </li>
-            ))}
-          </ul>
-          <VoidedList db={db} kind="billing" />
-        </Card>
-        <Card>
-          <CardHeader title="입금 이력" />
-          {db.payments.length === 0 && <p className="px-5 pb-4 text-[0.84rem] text-ink-3">아직 입금 기록이 없습니다.</p>}
-          <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">
-            {[...db.payments].sort((a, b) => b.receivedDate.localeCompare(a.receivedDate)).map((p) => (
-              <li key={p.id} className="flex items-start justify-between gap-2 py-2" data-testid="payment-row">
-                <span>
-                  <b>{db.sites.find((s) => s.id === p.siteId)?.shortName}</b> <span className="text-ink-3">{fmtDate(p.receivedDate)}</span>
-                  {p.retentionId && <span className="text-ink-3"> · 유보금 받음</span>}
-                  {(() => {
-                    const w = (db.receivableAdjustments ?? []).find((a) => a.paymentId === p.id && !a.voidedAt);
-                    return w ? <span className="text-ink-3"> · {w.kind === "retention" ? "유보금" : "공제"} {fmtMan(w.amount)} 떼고 받음</span> : null;
-                  })()}
-                  {p.createdAt && <span className="block text-[0.72rem] text-ink-3">입력 {fmtDateTime(p.createdAt)} {userLabel(db, p.createdBy)}</span>}
-                </span>
-                <span className="flex shrink-0 items-center gap-1">
-                  <b className="num">{fmtMan(p.amount)}</b>
-                  <VoidMoneyButton db={db} kind="payment" rec={p} />
-                </span>
-              </li>
-            ))}
-          </ul>
-          <VoidedList db={db} kind="payment" />
-        </Card>
+        <BillingHistory db={db} />
+        <PaymentHistory db={db} />
       </div>
 
       {/* 유보금·공제 (D-89) */}
@@ -202,6 +172,78 @@ export default function FinancePage() {
 
       {form && <MoneyFormModal db={db} kind={form} onClose={() => setForm(null)} />}
     </PageBody>
+  );
+}
+
+/** 숫자의 뜻 — 휴대폰은 헷갈리면 안 되는 말만 짧게, 넓은 화면은 계산식까지 (D-105) */
+function ShortOnPhone({ short, full }: { short: React.ReactNode; full: React.ReactNode }) {
+  return (
+    <>
+      <span className="@min-[900px]:hidden">{short}</span>
+      <span className="hidden @min-[900px]:inline">{full}</span>
+    </>
+  );
+}
+
+/** 오늘 넣은 것 — 지난 날짜로 넣어도 바로 보이게 (D-105) */
+const enteredToday = (r: { createdAt?: string }) => !!r.createdAt && todayIso(new Date(r.createdAt)) === todayIso();
+
+function BillingHistory({ db }: { db: DemoDB }) {
+  const rows = [...db.billings].sort((a, b) => b.billedDate.localeCompare(a.billedDate));
+  const older = useOlder(rows, { keep: enteredToday, testId: "billing-older" });
+  return (
+    <Card>
+      <CardHeader title="기성청구 이력 (확정)" />
+      {rows.length === 0 && <p className="px-5 pb-4 text-[0.84rem] text-ink-3">아직 확정 기성이 없습니다. 위 ‘기성청구 등록’으로 넣거나, 지난 기록은 ‘자료 이관·점검’에서 엑셀로 가져옵니다.</p>}
+      <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">
+        {rows.map((b, i) => (
+          <li key={b.id} className={cx("flex items-center justify-between gap-2 py-1", older.cls(i))} data-testid="billing-row">
+            <span>
+              <b>{db.sites.find((s) => s.id === b.siteId)?.shortName}</b> {b.round ? `${b.round}차` : "이관"} <span className="text-ink-3">{fmtDate(b.billedDate)}</span>
+              {b.createdAt && <span className="block text-[0.72rem] text-ink-3">입력 {fmtDateTime(b.createdAt)} {userLabel(db, b.createdBy)}</span>}
+            </span>
+            <span className="flex shrink-0 items-center gap-1">
+              <b className="num">{fmtMan(b.amount)}</b>
+              <VoidMoneyButton db={db} kind="billing" rec={b} />
+            </span>
+          </li>
+        ))}
+      </ul>
+      {older.button}
+      <VoidedList db={db} kind="billing" />
+    </Card>
+  );
+}
+
+function PaymentHistory({ db }: { db: DemoDB }) {
+  const rows = [...db.payments].sort((a, b) => b.receivedDate.localeCompare(a.receivedDate));
+  const older = useOlder(rows, { keep: enteredToday, testId: "payment-older" });
+  return (
+    <Card>
+      <CardHeader title="입금 이력" />
+      {rows.length === 0 && <p className="px-5 pb-4 text-[0.84rem] text-ink-3">아직 입금 기록이 없습니다.</p>}
+      <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">
+        {rows.map((p, i) => {
+          const w = (db.receivableAdjustments ?? []).find((a) => a.paymentId === p.id && !a.voidedAt);
+          return (
+            <li key={p.id} className={cx("flex items-center justify-between gap-2 py-1", older.cls(i))} data-testid="payment-row">
+              <span>
+                <b>{db.sites.find((s) => s.id === p.siteId)?.shortName}</b> <span className="text-ink-3">{fmtDate(p.receivedDate)}</span>
+                {p.retentionId && <span className="text-ink-3"> · 유보금 받음</span>}
+                {w && <span className="text-ink-3"> · {w.kind === "retention" ? "유보금" : "공제"} {fmtMan(w.amount)} 떼고 받음</span>}
+                {p.createdAt && <span className="block text-[0.72rem] text-ink-3">입력 {fmtDateTime(p.createdAt)} {userLabel(db, p.createdBy)}</span>}
+              </span>
+              <span className="flex shrink-0 items-center gap-1">
+                <b className="num">{fmtMan(p.amount)}</b>
+                <VoidMoneyButton db={db} kind="payment" rec={p} />
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+      {older.button}
+      <VoidedList db={db} kind="payment" />
+    </Card>
   );
 }
 

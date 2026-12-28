@@ -58,7 +58,8 @@ test("시범 운영 준비: 시작 전 고칠 것 → 고치는 곳 · 직원별
 
   // 고치는 곳: 시연의 개인위치정보는 설정 화면
   await company.locator('[data-key="privacy"]').getByTestId("launch-fix").click();
-  await expect(page).toHaveURL(/\/settings$/);
+  await expect(page).toHaveURL(/\/settings#privacy$/);
+  await expect(page.getByTestId("fold-privacy")).toHaveAttribute("data-open", "1"); // 그 묶음이 펼쳐져 있다 (D-105)
 });
 
 test("시범 운영 준비: 휴대폰 폭 넘침 없음 · 현장 직원은 못 봄", async ({ page }) => {

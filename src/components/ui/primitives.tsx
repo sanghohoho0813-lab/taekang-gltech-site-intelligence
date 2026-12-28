@@ -1,10 +1,11 @@
 "use client";
 
-import { forwardRef, useEffect, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
-import { AlertTriangle, CircleAlert, CircleCheck, Info, Loader2 } from "lucide-react";
+import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { AlertTriangle, ChevronDown, CircleAlert, CircleCheck, Info, Loader2 } from "lucide-react";
 import type { Severity } from "@/lib/domain/types";
 import { SEVERITY_LABEL } from "@/lib/domain/labels";
 import { IS_LIVE } from "@/lib/mode";
+import { olderIndexes } from "@/lib/ui/recent";
 
 export function cx(...c: (string | false | null | undefined)[]) {
   return c.filter(Boolean).join(" ");
@@ -54,16 +55,184 @@ export function Card({ className, children, as: As = "section", ...rest }: { cla
   );
 }
 
-export function CardHeader({ title, sub, right, className }: { title: ReactNode; sub?: ReactNode; right?: ReactNode; className?: string }) {
+/** 본사 화면이면 true — 화면 틀(AppShell)이 정한다. 현장 직원·발주처·로그인 전 화면은 기본값(false)이라 설명이 늘 다 보인다 (D-105) */
+export const BriefTextContext = createContext(false);
+
+/**
+ * 긴 설명 한 줄 + ‘자세히’ (D-104 화면 설명 · D-105 카드 설명). 넘칠 때만 단추가 생기고, 인쇄에는 다 나온다.
+ * scope "all" = 넓은 화면에서도 한 줄 · "phone" = 휴대폰 폭에서만 한 줄
+ */
+export function BriefText({ children, scope, className, testId }: { children: ReactNode; scope: "all" | "phone"; className?: string; testId: string }) {
+  const brief = useContext(BriefTextContext);
+  const ref = useRef<HTMLParagraphElement>(null);
+  const [open, setOpen] = useState(false);
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || !brief || open) return;
+    const check = () => setLong(el.scrollHeight > el.clientHeight + 2);
+    check();
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [brief, open, children]);
+  if (!brief) return <p className={className}>{children}</p>;
+  return (
+    <div className="flex items-start gap-2">
+      <p ref={ref} className={cx("min-w-0 flex-1 print:line-clamp-none", className, !open && (scope === "all" ? "line-clamp-1" : "line-clamp-1 @min-[760px]/shell:line-clamp-none"))} data-testid={testId}>
+        {children}
+      </p>
+      {(long || open) && (
+        // 글자는 작아도 누르는 자리는 32px (위아래로 넓힌 만큼 당겨 줄 높이는 그대로)
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className={cx("no-print press -my-1.5 min-h-8 shrink-0 rounded-md px-1.5 text-[0.82rem] font-semibold text-theme-ink hover:underline", scope === "phone" && "@min-[760px]/shell:hidden")} data-testid={`${testId}-toggle`}>
+          {open ? "접기" : "자세히"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** subFull: 할 일·주의가 담긴 설명은 휴대폰에서도 접지 않는다 (D-105) */
+export function CardHeader({ title, sub, subFull, right, className }: { title: ReactNode; sub?: ReactNode; subFull?: boolean; right?: ReactNode; className?: string }) {
+  const subCls = "text-[0.82rem] text-ink-3";
   return (
     <div className={cx("flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-4 pb-3", className)}>
-      <div className="min-w-[min(100%,13rem)] flex-1">
+      <div className="min-w-[min(100%,11rem)] flex-1 @min-[760px]/shell:min-w-[min(100%,13rem)]">
         <h2 className="text-[1.05rem] font-bold text-ink leading-snug">{title}</h2>
-        {sub && <p className="mt-0.5 text-[0.82rem] text-ink-3">{sub}</p>}
+        {sub && (
+          <div className="mt-0.5">
+            {subFull ? (
+              <p className={subCls}>{sub}</p>
+            ) : (
+              <BriefText scope="phone" className={subCls} testId="card-sub">
+                {sub}
+              </BriefText>
+            )}
+          </div>
+        )}
       </div>
       {/* max-w-full: 오른쪽 단추가 여러 개면 줄을 바꾼다 — 휴대폰에서 카드가 화면 밖으로 넓어지던 문제 (D-78 첫 달 리허설) */}
       {right && <div className="flex max-w-full shrink-0 items-center gap-2">{right}</div>}
     </div>
+  );
+}
+
+/**
+ * 주소 끝 #이름표가 바뀔 때마다 알려 준다 — 접힌 곳에 있는 줄로 가는 링크가 헛돌지 않게 (D-105).
+ * 화면 안 링크(Next Link)는 hashchange를 내지 않아, 누른 뒤에도 한 번 확인한다. 맞으면 펼친 뒤 그 자리로 옮긴다.
+ */
+function useHashTarget(names: string, onHit: () => void) {
+  const hit = useRef(onHit);
+  useEffect(() => {
+    hit.current = onHit;
+  });
+  useEffect(() => {
+    if (!names) return;
+    const list = names.split("\n");
+    let last = "";
+    let timer = 0;
+    const check = () => {
+      const raw = window.location.hash.slice(1);
+      if (raw === last) return;
+      last = raw;
+      let h = raw;
+      try {
+        h = decodeURIComponent(raw);
+      } catch {
+        // 깨진 주소는 있는 그대로 비교
+      }
+      if (!h || !list.includes(h)) return;
+      hit.current();
+      timer = window.setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: "start" }), 60);
+    };
+    const later = () => window.setTimeout(check, 0);
+    check();
+    window.addEventListener("hashchange", check);
+    window.addEventListener("click", later);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", check);
+      window.removeEventListener("click", later);
+    };
+  }, [names]);
+}
+
+/**
+ * 긴 이력은 최근 몇 건만 (D-105). 숨긴 줄도 문서에는 남아 있어 인쇄하면 다 나온다.
+ * 줄마다 className={cx("flex …", older.cls(i))} · 목록 아래 {older.button}
+ * anchor: 줄의 id — 그 줄로 가는 링크(#…)로 들어오면 저절로 펼친다.
+ */
+export function useOlder<T>(items: readonly T[], { limit = 5, keep, anchor, noun = "건", testId }: { limit?: number; keep?: (x: T) => boolean; anchor?: (x: T) => string; noun?: string; testId: string }) {
+  const [open, setOpen] = useState(false);
+  const older = olderIndexes(items, limit, keep);
+  useHashTarget(anchor ? items.filter((_, i) => older.has(i)).map(anchor).join("\n") : "", () => setOpen(true));
+  return {
+    cls: (i: number) => (!open && older.has(i) ? "not-print:hidden" : ""),
+    button: older.size ? (
+      <div className="no-print px-5 pb-3">
+        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="press inline-flex min-h-10 w-full items-center justify-center gap-1 rounded-xl bg-surface-2 px-3 text-[0.84rem] font-semibold text-ink-2 hover:bg-surface-3" data-testid={testId}>
+          {open ? "최근 것만 보기" : `모두 보기 (${items.length}${noun})`}
+          <ChevronDown size={16} className={cx("transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
+      </div>
+    ) : null,
+  };
+}
+
+/**
+ * 접는 묶음 (D-105) — 제목 줄에 지금 상태(hint)를 적어, 열지 않아도 무엇으로 되어 있는지 보인다.
+ * - 한 번 연 내용은 접어도 그대로 남아 있다 (적던 글이 지워지지 않게).
+ * - 주소 끝 #id 로 들어오면 저절로 열린다. anchors: 안에 든 다른 이름표(#push 등)로 와도 연다.
+ * - remember: 이 브라우저가 열어 둔 상태를 기억한다.
+ */
+export function Fold({ id, title, hint, icon, defaultOpen = false, remember = false, anchors, card = false, tour, children }: { id: string; title: ReactNode; hint?: ReactNode; icon?: ReactNode; defaultOpen?: boolean; remember?: boolean; anchors?: string[]; card?: boolean; tour?: string; children: ReactNode }) {
+  const key = `tk-site-intel:fold:${id}`;
+  const body = useId();
+  const [open, setOpen] = useState(defaultOpen);
+  const [seen, setSeen] = useState(defaultOpen);
+  const show = (v: boolean) => {
+    setOpen(v);
+    if (v) setSeen(true);
+  };
+  useEffect(() => {
+    if (!remember) return;
+    try {
+      const v = localStorage.getItem(key);
+      if (v) show(v === "1");
+    } catch {
+      // 저장소를 못 써도 기본 상태로 동작
+    }
+  }, [key, remember]);
+  useHashTarget([id, ...(anchors ?? [])].join("\n"), () => show(true));
+  const toggle = () => {
+    show(!open);
+    if (!remember) return;
+    try {
+      localStorage.setItem(key, open ? "0" : "1");
+    } catch {
+      // 위와 같음
+    }
+  };
+  return (
+    <section id={id} className={cx("scroll-mt-24", card && "rounded-[1.35rem] border border-line bg-surface shadow-card")} data-testid={`fold-${id}`} data-open={open ? "1" : "0"} data-tour={tour}>
+      <h2>
+        <button type="button" onClick={toggle} aria-expanded={open} aria-controls={body} className={cx("press flex min-h-14 w-full items-center gap-3 rounded-[1.35rem] px-5 py-3 text-left hover:bg-surface-2", !card && "border border-line bg-surface shadow-card")} data-testid={`fold-${id}-toggle`}>
+          {icon && (
+            <span className="shrink-0 text-ink-3" aria-hidden>
+              {icon}
+            </span>
+          )}
+          <span className="min-w-0 flex-1">
+            <span className="block text-[1rem] font-bold leading-snug text-ink">{title}</span>
+            {hint && <span className="block text-[0.8rem] leading-snug text-ink-3">{hint}</span>}
+          </span>
+          <ChevronDown size={18} className={cx("shrink-0 text-ink-3 transition-transform", open && "rotate-180")} aria-hidden />
+        </button>
+      </h2>
+      <div id={body} hidden={!open} className={card ? "border-t border-line pt-4" : "mt-3 space-y-5"}>
+        {seen && children}
+      </div>
+    </section>
   );
 }
 

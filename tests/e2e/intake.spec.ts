@@ -360,6 +360,7 @@ test("하자 접수 링크: 본사가 만들고(전화번호·QR·안내문) →
   await expect(form).toHaveAttribute("data-state", "open");
   // 활동 이력: 이름·연락처·접수자가 적은 글 없이 (현장·접수 번호만)
   await page.goto("/sites/site-a?tab=history");
+  await page.getByTestId("site-history-older").click(); // 최근 10건 밖이라 펼쳐서 본다 (D-105)
   await expect(page.getByText(`하자 접수(링크): A현장 — 접수 번호 ${no}`, { exact: true })).toBeVisible();
   await expect(page.getByText("홍길동")).toHaveCount(0);
   await expect(page.getByText("ㅁㄴㅇㄹ")).toHaveCount(0);

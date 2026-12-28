@@ -23,7 +23,7 @@ import { serverStatus } from "@/lib/browser/push";
 
 const FIX: Record<LaunchFix, { href: string | null; label: string }> = {
   settings: { href: IS_LIVE ? "/admin?tab=settings" : null, label: "운영 관리 → 운영 설정" },
-  privacy: { href: IS_LIVE ? "/admin?tab=privacy" : "/settings", label: IS_LIVE ? "운영 관리 → 개인위치정보" : "설정 → 개인위치정보" },
+  privacy: { href: IS_LIVE ? "/admin?tab=privacy" : "/settings#privacy", label: IS_LIVE ? "운영 관리 → 개인위치정보" : "설정 → 개인위치정보" },
   members: { href: IS_LIVE ? "/admin?tab=members" : null, label: "운영 관리 → 사용자" },
   sites: { href: IS_LIVE ? "/admin?tab=sites" : null, label: "운영 관리 → 현장" },
   geo: { href: "/attendance", label: "출퇴근 현황 → 현장 위치" },

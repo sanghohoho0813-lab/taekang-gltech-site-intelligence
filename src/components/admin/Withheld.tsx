@@ -34,8 +34,8 @@ export function VoidMoneyButton({ db, kind, rec }: { db: DemoDB; kind: "billing"
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="press inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[0.74rem] font-semibold text-ink-3 hover:bg-surface-2 hover:text-err" onClick={() => setOpen(true)} data-testid="money-void" data-kind={kind}>
-        <XCircle size={13} aria-hidden />
+      <button type="button" className="press inline-flex min-h-9 items-center gap-0.5 rounded-md px-1.5 text-[0.74rem] font-semibold text-ink-3 hover:bg-surface-2 hover:text-err" onClick={() => setOpen(true)} data-testid="money-void" data-kind={kind}>
+        <XCircle size={13} aria-hidden className="hidden @min-[760px]/shell:block" />
         취소
       </button>
       {open && <VoidMoneyModal db={db} kind={kind} rec={rec} onClose={() => setOpen(false)} />}

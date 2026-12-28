@@ -12,7 +12,7 @@ import { useMe } from "@/lib/data/hooks";
 import { run } from "@/lib/data/store";
 import { CommandError } from "@/lib/data/commands";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, PageSkeleton, cx, inputCls } from "@/components/ui/primitives";
+import { Badge, BriefText, Button, Card, CardHeader, EmptyState, Field, Notice, PageSkeleton, cx, inputCls } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { LABOR_GAP_WON, laborShort, monthClose, monthCostRows, previousMonth, type CloseItem, type CloseItemKind, type CloseLabor } from "@/lib/domain/monthClose";
@@ -166,7 +166,7 @@ export function CloseBoard() {
       <Card data-testid="close-money">
         <CardHeader title={`${label} 금액`} sub="단위 만 원 · 부가세 별도 · 원가는 발생일 기준이며 공무 확인까지 끝난 것만 셉니다" />
         <div tabIndex={0} role="region" aria-label="이달 금액 표 (가로 스크롤)" className="overflow-x-auto border-t border-line">
-          <table className="w-full min-w-[46rem] text-[0.84rem]">
+          <table className="stack-table w-full min-w-[46rem] text-[0.84rem]">
             <thead>
               <tr className="text-left text-[0.74rem] text-ink-3">
                 {["현장", "확정 기성", "입금", ...(hasDed ? ["발주처 공제"] : []), "월말 미수", "원가 (확정)", "확인 대기 원가", "승인 변경공사"].map((h, i) => (
@@ -179,36 +179,36 @@ export function CloseBoard() {
             <tbody className="num">
               {r.money.map((m) => (
                 <tr key={m.site.id} className="border-t border-line" data-testid="close-money-row">
-                  <td className="px-3 py-2.5 pl-5 font-bold">
+                  <td className="stack-full px-3 py-2.5 pl-5 font-bold">
                     {m.site.shortName}
                     {m.site.status === "completed" && <Badge className="ml-1.5">준공</Badge>}
                   </td>
-                  <td className="px-3 py-2.5 text-right">{won(m.billed)}</td>
-                  <td className="px-3 py-2.5 text-right">{won(m.received)}</td>
-                  {hasDed && <td className="px-3 py-2.5 text-right" data-testid="close-money-deducted">{m.deducted ? `−${won(m.deducted)}` : "—"}</td>}
-                  <td className={cx("px-3 py-2.5 text-right", m.outstandingAtEnd > 0 && "font-bold")}>
+                  <td className="px-3 py-2.5 text-right" data-label="확정 기성">{won(m.billed)}</td>
+                  <td className="px-3 py-2.5 text-right" data-label="입금">{won(m.received)}</td>
+                  {hasDed && <td className={cx("px-3 py-2.5 text-right", !m.deducted && "stack-skip")} data-label="발주처 공제" data-testid="close-money-deducted">{m.deducted ? `−${won(m.deducted)}` : "—"}</td>}
+                  <td className={cx("px-3 py-2.5 text-right", m.outstandingAtEnd > 0 && "font-bold")} data-label="월말 미수">
                     {won(m.outstandingAtEnd)}
                     {m.retentionAtEnd > 0 && <span className="block text-[0.7rem] font-normal text-ink-3" data-testid="close-money-retention">그중 유보금 {won(m.retentionAtEnd)}</span>}
                   </td>
-                  <td className="px-3 py-2.5 text-right" title={COST_CATEGORIES.filter((c) => m.cost[c]).map((c) => `${CATEGORY_LABEL[c]} ${fmtMan(m.cost[c])}`).join(" · ")}>
+                  <td className="px-3 py-2.5 text-right" data-label="원가 (확정)" title={COST_CATEGORIES.filter((c) => m.cost[c]).map((c) => `${CATEGORY_LABEL[c]} ${fmtMan(m.cost[c])}`).join(" · ")}>
                     {won(m.costTotal)}
                   </td>
-                  <td className={cx("px-3 py-2.5 text-right", m.pending.n > 0 && "font-bold text-warn")}>{m.pending.n ? `${won(m.pending.amount)} (${m.pending.n}건)` : "—"}</td>
-                  <td className="px-3 py-2.5 text-right">{m.changeApproved ? `${m.changeApproved > 0 ? "+" : "−"}${won(Math.abs(m.changeApproved))}` : "—"}</td>
+                  <td className={cx("px-3 py-2.5 text-right", m.pending.n > 0 ? "font-bold text-warn" : "stack-skip")} data-label="확인 대기 원가">{m.pending.n ? `${won(m.pending.amount)} (${m.pending.n}건)` : "—"}</td>
+                  <td className={cx("px-3 py-2.5 text-right", !m.changeApproved && "stack-skip")} data-label="승인 변경공사">{m.changeApproved ? `${m.changeApproved > 0 ? "+" : "−"}${won(Math.abs(m.changeApproved))}` : "—"}</td>
                 </tr>
               ))}
               <tr className="border-t-2 border-line-strong font-bold" data-testid="close-money-total">
-                <td className="px-3 py-2.5 pl-5">합계</td>
-                <td className="px-3 py-2.5 text-right">{won(r.totals.billed)}</td>
-                <td className="px-3 py-2.5 text-right">{won(r.totals.received)}</td>
-                {hasDed && <td className="px-3 py-2.5 text-right">−{won(r.totals.deducted)}</td>}
-                <td className="px-3 py-2.5 text-right">
+                <td className="stack-full px-3 py-2.5 pl-5">합계</td>
+                <td className="px-3 py-2.5 text-right" data-label="확정 기성">{won(r.totals.billed)}</td>
+                <td className="px-3 py-2.5 text-right" data-label="입금">{won(r.totals.received)}</td>
+                {hasDed && <td className="px-3 py-2.5 text-right" data-label="발주처 공제">−{won(r.totals.deducted)}</td>}
+                <td className="px-3 py-2.5 text-right" data-label="월말 미수">
                   {won(r.totals.outstandingAtEnd)}
                   {r.totals.retentionAtEnd > 0 && <span className="block text-[0.7rem] font-normal text-ink-3">그중 유보금 {won(r.totals.retentionAtEnd)}</span>}
                 </td>
-                <td className="px-3 py-2.5 text-right">{won(r.totals.costTotal)}</td>
-                <td className="px-3 py-2.5 text-right">{won(r.totals.pending)}</td>
-                <td className="px-3 py-2.5 text-right">{r.totals.changeApproved ? `${r.totals.changeApproved > 0 ? "+" : "−"}${won(Math.abs(r.totals.changeApproved))}` : "—"}</td>
+                <td className="px-3 py-2.5 text-right" data-label="원가 (확정)">{won(r.totals.costTotal)}</td>
+                <td className={cx("px-3 py-2.5 text-right", !r.totals.pending && "stack-skip")} data-label="확인 대기 원가">{won(r.totals.pending)}</td>
+                <td className={cx("px-3 py-2.5 text-right", !r.totals.changeApproved && "stack-skip")} data-label="승인 변경공사">{r.totals.changeApproved ? `${r.totals.changeApproved > 0 ? "+" : "−"}${won(Math.abs(r.totals.changeApproved))}` : "—"}</td>
               </tr>
             </tbody>
           </table>
@@ -219,9 +219,11 @@ export function CloseBoard() {
             달이 끝난 뒤에 넣거나 확인한 {Number(chosen.slice(5))}월 날짜 원가 {r.late.n}건({fmtMan(r.late.amount)})이 포함돼 있습니다 — 그 전에 인쇄해 둔 마감본과 숫자가 다를 수 있습니다.
           </p>
         )}
-        <p className="px-5 pt-2 pb-4 text-[0.76rem] text-ink-3">
-          원가 항목별: {r.money.map((m) => `${m.site.shortName} ${COST_CATEGORIES.filter((c) => m.cost[c]).map((c) => `${CATEGORY_LABEL[c]} ${fmtMan(m.cost[c])}`).join(" · ") || "없음"}`).join(" / ")}
-        </p>
+        <div className="px-5 pt-2 pb-4">
+          <BriefText scope="phone" className="text-[0.76rem] text-ink-3" testId="close-cost-lines">
+            원가 항목별: {r.money.map((m) => `${m.site.shortName} ${COST_CATEGORIES.filter((c) => m.cost[c]).map((c) => `${CATEGORY_LABEL[c]} ${fmtMan(m.cost[c])}`).join(" · ") || "없음"}`).join(" / ")}
+          </BriefText>
+        </div>
       </Card>
 
       {/* 3. 이익 변화 이유 */}
@@ -232,9 +234,9 @@ export function CloseBoard() {
             <li key={p.site.id} className="px-5 py-3" data-testid="close-profit-site">
               <p className="flex flex-wrap items-baseline gap-x-2 text-[0.9rem]">
                 <b>{p.site.shortName}</b>
-                <span className={cx("num font-bold", p.net < 0 ? "text-err" : p.net > 0 ? "text-ok" : "text-ink-3")}>이달 {signed(p.net)}</span>
+                <span className={cx("num font-bold", p.net < 0 ? "text-err" : p.net > 0 ? "text-ok" : "text-ink-3")}>{p.events.length ? `이달 ${signed(p.net)}` : "이달 바뀐 일 없음"}</span>
                 <span className="text-[0.78rem] text-ink-3 num">
-                  · 오늘 기준 예상이익 {fmtMan(p.expectedProfit)} (현장 등록 대비 {signed(p.sinceBaseline)})
+                  예상이익 {fmtMan(p.expectedProfit)} (오늘 기준{p.sinceBaseline ? ` · 현장 등록 대비 ${signed(p.sinceBaseline)}` : ""})
                 </span>
               </p>
               {p.events.length ? (
@@ -247,9 +249,7 @@ export function CloseBoard() {
                     </li>
                   ))}
                 </ul>
-              ) : (
-                <p className="mt-0.5 text-[0.82rem] text-ink-3">이달에 예상이익을 바꾼 일이 없습니다.</p>
-              )}
+              ) : null}
             </li>
           ))}
           {r.profit.length === 0 && <EmptyState title="이 달에 일한 현장이 없습니다" />}
@@ -269,7 +269,7 @@ export function CloseBoard() {
         />
         {r.labor.length ? (
           <div tabIndex={0} role="region" aria-label="노무 표 (가로 스크롤)" className="overflow-x-auto border-t border-line">
-            <table className="w-full min-w-[44rem] text-[0.84rem]">
+            <table className="stack-table w-full min-w-[44rem] text-[0.84rem]">
               <thead>
                 <tr className="text-left text-[0.74rem] text-ink-3">
                   {["현장", "출력 인원일", "추정 인건비", "입력된 노무비", "차이", "정리"].map((h, i) => (
@@ -285,18 +285,18 @@ export function CloseBoard() {
                   const gap = l.compared - l.estimate;
                   return (
                     <tr key={l.site.id} className="border-t border-line" data-testid="close-labor-row" data-site={l.site.id}>
-                      <td className="px-3 py-2.5 pl-5 font-bold">{l.site.shortName}</td>
-                      <td className="px-3 py-2.5 text-right">{l.teams.reduce((a, t) => a + t.personDays, 0)}</td>
-                      <td className="px-3 py-2.5 text-right">{won(l.estimate)}</td>
-                      <td className="px-3 py-2.5 text-right">
+                      <td className="stack-full px-3 py-2.5 pl-5 font-bold">{l.site.shortName}</td>
+                      <td className="px-3 py-2.5 text-right" data-label="출력 인원일">{l.teams.reduce((a, t) => a + t.personDays, 0)}</td>
+                      <td className="px-3 py-2.5 text-right" data-label="추정 인건비">{won(l.estimate)}</td>
+                      <td className="px-3 py-2.5 text-right" data-label="입력된 노무비">
                         {won(l.compared)}
                         {l.actualPending > 0 && <span className="block text-[0.72rem] font-semibold text-warn">확인 대기 {fmtMan(l.actualPending)}</span>}
                       </td>
-                      <td className={cx("px-3 py-2.5 text-right font-semibold", Math.abs(gap) > Math.max(1_000_000, l.estimate * 0.2) && "text-warn")}>
+                      <td className={cx("px-3 py-2.5 text-right font-semibold", Math.abs(gap) > Math.max(1_000_000, l.estimate * 0.2) && "text-warn")} data-label="차이">
                         {signed(gap)}
                         {l.subcontractCovered > 0 && <span className="block text-[0.72rem] font-medium text-ink-3">외주비 {fmtMan(l.subcontractCovered)} 포함</span>}
                       </td>
-                      <td className="no-print px-3 py-2 font-sans">
+                      <td className={cx("no-print stack-full px-3 py-2 font-sans", !(l.statement || l.settled || l.canSettle || l.reShort > 0 || (!r.ended && laborShort(l))) && "stack-skip")}>
                         {l.statement ? (
                           <span className="inline-flex flex-wrap items-center gap-1 text-[0.78rem] text-ink-2" data-testid="close-statement">
                             <Badge tone="ok">명세서 기준</Badge> 지급 {fmtMan(l.statement.gross)} · {l.statement.manDays}공수
@@ -351,7 +351,7 @@ export function CloseBoard() {
         />
         {r.people.length ? (
           <div tabIndex={0} role="region" aria-label="출퇴근 표 (가로 스크롤)" className="overflow-x-auto border-t border-line">
-            <table className="w-full min-w-[48rem] text-[0.84rem]">
+            <table className="stack-table w-full min-w-[48rem] text-[0.84rem]">
               <thead>
                 <tr className="text-left text-[0.74rem] text-ink-3">
                   {["이름", "현장", "출근일수", "근무시간", "퇴근 누락", "현장 밖", "위치 없음", "시간 겹침", "정정"].map((h) => (
@@ -364,16 +364,16 @@ export function CloseBoard() {
               <tbody>
                 {r.people.map((p) => (
                   <tr key={p.row.userId} className="border-t border-line align-top" data-testid="close-person">
-                    <td className="px-3 py-2.5 pl-5 font-bold">{p.name}</td>
-                    <td className="px-3 py-2.5 text-ink-2">{p.sites.join(" · ")}</td>
-                    <td className="px-3 py-2.5 num">{p.row.days}일</td>
-                    <td className="px-3 py-2.5 num">{(p.row.minutes / 60).toFixed(1)}h</td>
+                    <td className="stack-full px-3 py-2.5 pl-5 font-bold">{p.name}</td>
+                    <td className="stack-full px-3 py-2.5 text-ink-2">{p.sites.join(" · ")}</td>
+                    <td className="px-3 py-2.5 num" data-label="출근일수">{p.row.days}일</td>
+                    <td className="px-3 py-2.5 num" data-label="근무시간">{(p.row.minutes / 60).toFixed(1)}h</td>
                     {[p.missedOut, p.outside, p.noLocation, p.overlap].map((ds, i) => (
-                      <td key={i} className={cx("px-3 py-2.5 num", ds.length > 0 && "font-semibold text-warn")}>
+                      <td key={i} className={cx("px-3 py-2.5 num", ds.length > 0 ? "font-semibold text-warn" : "stack-skip")} data-label={["퇴근 누락", "현장 밖", "위치 없음", "시간 겹침"][i]}>
                         {ds.length ? ds.map(short).join(" · ") : "—"}
                       </td>
                     ))}
-                    <td className="px-3 py-2.5 num">{p.row.corrected || "—"}</td>
+                    <td className={cx("px-3 py-2.5 num", !p.row.corrected && "stack-skip")} data-label="정정">{p.row.corrected || "—"}</td>
                   </tr>
                 ))}
               </tbody>

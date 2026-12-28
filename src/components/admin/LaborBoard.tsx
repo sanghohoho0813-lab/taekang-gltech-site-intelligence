@@ -138,7 +138,7 @@ function SiteLabor({ r }: { r: LaborSite }) {
             이 기간 작업 인원(출력) 기록과 노무비 입력이 모두 없습니다. 현장소장 휴대폰의 ‘오늘 작업 인원 알리기’로 출력이 쌓이면 추정이 시작됩니다.
           </p>
         ) : (
-        <div className="grid gap-2 @min-[760px]:grid-cols-3">
+        <div className="grid grid-cols-2 gap-2 @min-[760px]:grid-cols-3 [&>*:last-child]:col-span-2 @min-[760px]:[&>*:last-child]:col-span-1">
           <Stat label="추정 인건비 (출력 기준)" value={fmtMan(r.estimate)} sub={`${r.teams.reduce((a, t) => a + t.personDays, 0)}명·일`} testId="labor-estimate" />
           <Stat
             label={r.subcontractCounted > 0 ? "입력된 노무비 (외주 팀 외주비 포함)" : "입력된 노무비"}
@@ -169,7 +169,7 @@ function SiteLabor({ r }: { r: LaborSite }) {
           !empty && <p className="text-[0.84rem] text-ink-3">이 기간 작업 인원(출력) 기록이 없습니다. 현장소장 휴대폰 ‘오늘 작업 인원 알리기’로 쌓입니다.</p>
         ) : (
           <div tabIndex={0} role="region" aria-label="팀별 인건비 표 (가로 스크롤)" className="relative overflow-x-auto">
-            <table className="w-full min-w-[38rem] text-[0.84rem]">
+            <table className="stack-table stack-inset w-full min-w-[38rem] text-[0.84rem]">
               <thead>
                 <tr className="text-left text-[0.74rem] text-ink-3">
                   {["팀", "출력 일수", "인원일", "1인 1일 단가 (만 원)", "추정 인건비", "팀으로 입력", r.untagged > 0 ? "차이 (팀 미지정 빼고)" : "차이"].map((h) => (
@@ -182,13 +182,13 @@ function SiteLabor({ r }: { r: LaborSite }) {
               <tbody>
                 {r.teams.map((t) => (
                   <tr key={t.team} className="border-t border-line" data-testid="labor-team">
-                    <td className="py-2 pr-3 font-semibold">
+                    <td className="stack-full py-2 pr-3 font-semibold">
                       {t.team} <span className="text-[0.74rem] text-ink-3">{t.kind === "direct" ? "직영" : "외주"}</span>
                     </td>
-                    <td className="num py-2 pr-3">{t.days}일</td>
-                    <td className="num py-2 pr-3">{t.personDays}명·일</td>
-                    <td className="py-2 pr-3">
-                      <span className="inline-flex items-center gap-1.5">
+                    <td className="num py-2 pr-3" data-label="출력 일수">{t.days}일</td>
+                    <td className="num py-2 pr-3" data-label="인원일">{t.personDays}명·일</td>
+                    <td className="py-2 pr-3" data-label="1인 1일 단가 (만 원)">
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
                         <span className="block w-20 shrink-0">
                           <input
                             inputMode="numeric"
@@ -202,29 +202,29 @@ function SiteLabor({ r }: { r: LaborSite }) {
                         {!t.rateSet && <Badge tone="warn">기본 일당</Badge>}
                       </span>
                     </td>
-                    <td className="num py-2 pr-3 font-bold">{fmtMan(t.estimate)}</td>
-                    <td className="num py-2 pr-3" data-testid="labor-team-entered">
+                    <td className="num py-2 pr-3 font-bold" data-label="추정 인건비">{fmtMan(t.estimate)}</td>
+                    <td className="num py-2 pr-3" data-label="팀으로 입력" data-testid="labor-team-entered">
                       {t.entered ? fmtMan(t.entered) : "—"}
                       {t.enteredPending > 0 && <span className="block text-[0.72rem] text-warn">확인 대기 {fmtMan(t.enteredPending)}</span>}
                     </td>
-                    <td className={cx("num py-2 pr-3 font-semibold", r.untagged > 0 ? "text-ink-3" : t.estimate - t.entered > 500_000 && "text-warn")}>{t.entered - t.estimate === 0 ? "0" : `${t.entered > t.estimate ? "+" : "−"}${fmtMan(Math.abs(t.entered - t.estimate))}`}</td>
+                    <td className={cx("num py-2 pr-3 font-semibold", r.untagged > 0 ? "text-ink-3" : t.estimate - t.entered > 500_000 && "text-warn")} data-label={r.untagged > 0 ? "차이 (팀 미지정 빼고)" : "차이"}>{t.entered - t.estimate === 0 ? "0" : `${t.entered > t.estimate ? "+" : "−"}${fmtMan(Math.abs(t.entered - t.estimate))}`}</td>
                   </tr>
                 ))}
                 {r.otherTeams.map((o) => (
                   <tr key={`${o.category}|${o.team}`} className="border-t border-line text-ink-2" data-testid="labor-other-team">
-                    <td className="py-2 pr-3 font-semibold" colSpan={5}>
+                    <td className="stack-full py-2 pr-3 font-semibold" colSpan={5}>
                       {o.team}{" "}
                       <span className="text-[0.74rem] text-warn">{o.category === "labor" ? "노무비 · 출력 기록에 없는 팀 이름" : "외주비 · 외주 팀이 아닌 이름 — 비교에 넣지 않음"}</span>
                     </td>
                     <td className="num py-2 pr-3">{fmtMan(o.amount)}</td>
-                    <td />
+                    <td className="stack-skip" />
                   </tr>
                 ))}
               </tbody>
             </table>
             {(r.untagged > 0 || r.subUntagged > 0 || toTag.length > 0) && (
               <div className="mt-2 flex flex-wrap items-center gap-2 rounded-xl bg-surface-2 px-3.5 py-2.5 text-[0.84rem] text-ink-2" data-testid="labor-untagged">
-                <span className="min-w-0 flex-1">
+                <span className="min-w-0 flex-1 basis-[15rem]">
                   {r.untagged > 0 && (
                     <>
                       팀을 정하지 않은 노무비 <b className="num text-ink">{fmtMan(r.untagged)}</b> — 어느 팀 몫인지 몰라 팀별 차이에 들어가지 않았습니다.{" "}
@@ -263,7 +263,7 @@ function SiteLabor({ r }: { r: LaborSite }) {
 }
 
 function Stat({ label, value, sub, tone, testId }: { label: string; value: string; sub?: string; tone?: "ok" | "err"; testId?: string }) {
-  return <MetricTile label={label} value={value} sub={sub} tone={tone === "ok" ? undefined : tone} testId={testId} compact />;
+  return <MetricTile label={label} value={<span className="whitespace-nowrap text-[1.12rem] @min-[760px]:text-[1.3rem]">{value}</span>} sub={sub} tone={tone === "ok" ? undefined : tone} testId={testId} compact />;
 }
 
 /**

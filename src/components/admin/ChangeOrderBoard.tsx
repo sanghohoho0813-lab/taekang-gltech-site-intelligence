@@ -10,7 +10,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { BadgeCheck, Ban, ChevronDown, CircleSlash, FilePlus2, MessageSquarePlus, RotateCcw, Send, Undo2 } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
-import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls, useOlder } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
@@ -47,6 +47,8 @@ export function ChangeOrderBoard({ db }: { db: DemoDB }) {
   // ‘서면 파일 없음’만 보기 (D-88 점검 — 카드 위 건수를 누르면)
   const [paperOnly, setPaperOnly] = useState(false);
   const decidedShown = paperOnly ? b.decided.filter((r) => r.paper === "missing" || r.paper === "verbal") : b.decided;
+  // 끝난 건은 최근 5건만 — 서면이 없거나 ‘다시 청구’를 정하지 않은 건은 오래돼도 늘 보인다 (D-105)
+  const older = useOlder(decidedShown, { keep: (r) => paperOnly || !!r.reclaimUndecided || r.paper === "missing" || r.paper === "verbal", anchor: (r) => `co-${r.co.id}`, testId: "co-older" });
   const pickedEntries = picked.map((id) => db.costEntries.find((e) => e.id === id)).filter((e): e is CostEntry => !!e);
   const pickedSites = new Set(pickedEntries.map((e) => e.siteId));
   const toggle = (id: string) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -201,10 +203,11 @@ export function ChangeOrderBoard({ db }: { db: DemoDB }) {
             )}
           </h3>
           <ul className="divide-y divide-line">
-            {decidedShown.map((r) => (
-              <CoItem key={r.co.id} db={db} r={r} today={today} onReclaim={() => setCreate({ entries: r.linked.filter((e) => e.status === "active"), reclaim: r.co })} onNoReclaim={() => setReason({ kind: "no_reclaim", c: r.co })} onEvidence={() => setEvidence({ coId: r.co.id })} onPaperKept={() => setPaperKept(r.co)} />
+            {decidedShown.map((r, i) => (
+              <CoItem key={r.co.id} className={older.cls(i)} db={db} r={r} today={today} onReclaim={() => setCreate({ entries: r.linked.filter((e) => e.status === "active"), reclaim: r.co })} onNoReclaim={() => setReason({ kind: "no_reclaim", c: r.co })} onEvidence={() => setEvidence({ coId: r.co.id })} onPaperKept={() => setPaperKept(r.co)} />
             ))}
           </ul>
+          {older.button}
         </section>
       )}
 
@@ -259,13 +262,13 @@ function Mini({ label, value, sub, tone, testId }: { label: string; value: strin
   );
 }
 
-function CoItem({ db, r, today, onStatus, onLog, onReclaim, onNoReclaim, onEvidence, onPaperKept }: { db: DemoDB; r: CoRow; today: string; onStatus?: (to: StatusTo) => void; onLog?: () => void; onReclaim?: () => void; onNoReclaim?: () => void; onEvidence: () => void; onPaperKept: () => void }) {
+function CoItem({ className, db, r, today, onStatus, onLog, onReclaim, onNoReclaim, onEvidence, onPaperKept }: { className?: string; db: DemoDB; r: CoRow; today: string; onStatus?: (to: StatusTo) => void; onLog?: () => void; onReclaim?: () => void; onNoReclaim?: () => void; onEvidence: () => void; onPaperKept: () => void }) {
   const c = r.co;
   const [open, setOpen] = useState(false);
   const decided = c.status === "approved" || c.status === "rejected";
   const approved = c.approvedAmount ?? c.amount;
   return (
-    <li id={`co-${c.id}`} className="scroll-mt-24 px-5 py-3" data-testid="change-order" data-status={c.status}>
+    <li id={`co-${c.id}`} className={cx("scroll-mt-24 px-5 py-3", className)} data-testid="change-order" data-status={c.status}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-[18rem] space-y-0.5">
           <p className="flex flex-wrap items-center gap-1.5 text-[0.9rem]">

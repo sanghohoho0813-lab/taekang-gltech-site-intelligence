@@ -1660,6 +1660,14 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(card).toHaveAttribute("data-state", "on");
     await expect(card.getByTestId("company-push-source")).toContainText("서버 설정으로 켜져 있습니다");
     await expect(card.getByTestId("push-card")).toBeVisible();
+    // 설정 화면 (D-105): 본사는 묶음 — 계정·알림은 펼쳐져 있고, 접어 두었어도 #push 주소로 오면 펼쳐진다. 시연용 묶음은 없다
+    await ceo.goto("/settings");
+    await expect(ceo.getByTestId("fold-account").getByTestId("push-card")).toBeVisible();
+    for (const id of ["role", "demo", "brief", "privacy"]) await expect(ceo.getByTestId(`fold-${id}`)).toHaveCount(0);
+    await ceo.getByTestId("fold-account-toggle").click();
+    await expect(ceo.getByTestId("push-card")).toBeHidden();
+    await ceo.evaluate(() => (window.location.hash = "push"));
+    await expect(ceo.getByTestId("push-card")).toBeVisible();
     const st = await (await ceo.request.get("/api/push")).json();
     expect(st).toMatchObject({ enabled: true, source: "env", canEnable: true });
     expect(JSON.stringify(st)).not.toMatch(/privateKey/i);
@@ -1670,6 +1678,10 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
     expect((await field.request.post("/api/push/enable")).status()).toBe(403);
     expect((await (await field.request.get("/api/push")).json()).canEnable).toBe(false);
+    // 현장 직원 설정: 접는 묶음 없이 짧은 카드 그대로
+    await field.goto("/settings");
+    await expect(field.getByRole("button", { name: "내 계정 · 비밀번호 변경" })).toBeVisible();
+    await expect(field.locator('[data-testid^="fold-"]')).toHaveCount(0);
     expect((await ceo.request.post("/api/push/enable", { headers: { Origin: "https://evil.example" } })).status()).toBe(403);
     // 2) 직원 가입 안내 — 누구용을 바꾸면 주소·보낼 글이 바뀐다
     await ceo.goto("/admin?tab=members");

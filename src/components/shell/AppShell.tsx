@@ -11,7 +11,7 @@ import { useNavFolds } from "./navFolds";
 import { useDb, usePrefs, useRole, currentUserId, setPrefs, type FontScale } from "@/lib/data/store";
 import { ROLE_LABEL } from "@/lib/domain/labels";
 import { NavIcon } from "@/components/ui/Icon";
-import { Button, cx, DemoBadge, PageSkeleton } from "@/components/ui/primitives";
+import { BriefText, BriefTextContext, Button, cx, DemoBadge, PageSkeleton } from "@/components/ui/primitives";
 import { IS_LIVE } from "@/lib/mode";
 import { useToast } from "@/components/ui/Toast";
 import { Sidebar, GroupIcon, isActivePath } from "./Sidebar";
@@ -42,7 +42,10 @@ export function AppShell({ children, compactSidebar }: { children: ReactNode; co
         <main id="main" className="@container min-w-0 flex-1 pb-[calc(5.4rem+env(safe-area-inset-bottom))] lg:pb-10">
           <OfflineBanner />
           <SampleDataBanner />
-          <AccessGate>{children}</AccessGate>
+          {/* 본사 화면만 긴 설명을 한 줄로 (D-104·D-105) */}
+          <BriefTextContext.Provider value={role === "ceo" || role === "manager"}>
+            <AccessGate>{children}</AccessGate>
+          </BriefTextContext.Provider>
         </main>
         {role === "field" ? <FieldBottomNav /> : <BottomNav />}
         {role === "field" && IS_LIVE && <FieldOutbox />}
@@ -454,7 +457,7 @@ function AccessGate({ children }: { children: ReactNode }) {
             ? `‘${item.label}’은(는) 로그인한 회사 데이터로만 동작합니다. 시연에서는 비슷한 내용을 ‘설정’ 화면에서 볼 수 있습니다.`
             : `‘${item.label}’은(는) 시연용 화면이라 실제 운영에서는 보이지 않습니다.`}
         </p>
-        <Button variant="cta" size="lg" className="mt-6" onClick={() => router.push(IS_LIVE ? home : "/settings")}>
+        <Button variant="cta" size="lg" className="mt-6" onClick={() => router.push(IS_LIVE ? home : "/settings#role")}>
           {IS_LIVE ? `${ROLE_LABEL[role]} 화면으로 이동` : "설정으로 이동"}
         </Button>
       </div>
@@ -518,31 +521,11 @@ export function PageHeader({ eyebrow, title, sub, desc, right, className, group 
  * 휴대폰 첫 화면의 1/4을 설명이 차지하던 문제. 현장 직원·발주처 화면은 그대로 다 보이고, 인쇄할 때도 다 나온다.
  */
 function PageDesc({ children }: { children: ReactNode }) {
-  const role = useRole();
-  const hq = role === "ceo" || role === "manager";
-  const ref = useRef<HTMLParagraphElement>(null);
-  const [open, setOpen] = useState(false);
-  const [long, setLong] = useState(false);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || !hq || open) return;
-    const check = () => setLong(el.scrollHeight > el.clientHeight + 2);
-    check();
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [hq, open, children]);
-  if (!hq) return <p className="mt-1.5 max-w-3xl text-[0.9rem] text-ink-3">{children}</p>;
   return (
-    <div className="mt-1.5 flex max-w-3xl items-start gap-2">
-      <p ref={ref} className={cx("min-w-0 flex-1 text-[0.9rem] text-ink-3 print:line-clamp-none", !open && "line-clamp-1")} data-testid="page-desc">
+    <div className="mt-1.5 max-w-3xl">
+      <BriefText scope="all" className="text-[0.9rem] text-ink-3" testId="page-desc">
         {children}
-      </p>
-      {(long || open) && (
-        <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="no-print press shrink-0 rounded-md px-1 text-[0.85rem] font-semibold leading-[1.35rem] text-theme-ink hover:underline" data-testid="page-desc-toggle">
-          {open ? "접기" : "자세히"}
-        </button>
-      )}
+      </BriefText>
     </div>
   );
 }

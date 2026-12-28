@@ -523,7 +523,7 @@ test("기성 청구 지연 (D-62): 위험 기준에서 기준을 낮추면 공�
   await page.evaluate(([pk]) => { localStorage.clear(); localStorage.setItem(pk, JSON.stringify({ theme: "onyx-gold", fontScale: "md", reduceMotion: true, role: "ceo", deviceView: "pc", mobilePersona: "same", tutorialDone: true, viewRev: 2 })); }, [PREFS] as const);
   await page.goto("/insights");
   await expect(page.locator('[data-rule="BILLING_LAG"]')).toHaveCount(0);
-  await page.goto("/settings");
+  await page.goto("/settings#thresholds");
   await expect(page.locator("#th-billingLagPp")).toHaveValue("10");
   await page.locator("#th-billingLagPp").fill("5");
   await page.getByRole("button", { name: "기준 저장" }).click();

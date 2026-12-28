@@ -481,7 +481,7 @@ function BackupCard() {
   };
   return (
     <Card id="backup" className="scroll-mt-24" data-testid="backup-card">
-      <CardHeader
+      <CardHeader subFull
         title="전체 자료 백업"
         sub="회사 자료는 태강지엘텍 소유입니다 — 주 1회 내려받아 회사 PC·클라우드에 보관하세요 (대표만 · 지금은 서버가 자동으로 백업하지 않아, 이 파일이 회사가 가진 유일한 사본입니다)"
         right={

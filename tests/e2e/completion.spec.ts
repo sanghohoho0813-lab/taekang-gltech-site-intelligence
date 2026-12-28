@@ -22,7 +22,7 @@ const kstDaysAgo = (n: number) => new Date(DEMO_NOW.getTime() + 9 * 3_600_000 - 
 test("아침 알림: 설정에서 오늘 보낼 내용 미리보기(본사·현장) · 끄고 켜기", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await freshStart(page);
-  await page.goto("/settings");
+  await page.goto("/settings#brief"); // 접힌 묶음을 펼친 채로 (D-105)
   const card = page.getByTestId("brief-card");
   await expect(card).toHaveAttribute("data-on", "1");
   await expect(card.getByTestId("brief-status")).toContainText("시연판은 실제로 보내지 않습니다");

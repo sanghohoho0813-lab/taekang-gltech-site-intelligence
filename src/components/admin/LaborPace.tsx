@@ -8,7 +8,7 @@ import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { AlertTriangle, BellOff, BellRing, CheckCircle2, Clock, Info, TrendingUp } from "lucide-react";
 import { MetricTile } from "@/components/domain/Widgets";
-import { Button, Card, CardHeader, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
+import { BriefText, Button, Card, CardHeader, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { ForecastModal, ProgressModal } from "@/components/admin/SitesAdmin";
@@ -18,7 +18,7 @@ import { fmtDate, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
 import { laborPace, laborPaceAll, PACE_ACK_DAYS, PACE_MIN_PROGRESS, PACE_STALE_DAYS, type LaborPace as Pace, type PaceLevel } from "@/lib/domain/laborPace";
 import type { DemoDB, Site } from "@/lib/domain/types";
 
-const CAVEAT = "들어온 직영 노무비 ÷ 전체 공정률 — 단순 비례라 공정마다 노무 강도가 다르면 실제와 다를 수 있습니다 (참고 · AI 아님)";
+const CAVEAT = "참고용 단순 비례 (AI 아님) — 들어온 직영 노무비 ÷ 전체 공정률. 공정마다 노무 강도가 다르면 실제와 다를 수 있습니다";
 // ‘만 원’에서 줄이 끊겨 ‘원’만 혼자 내려가지 않게
 const plain = (n: number) => fmtMan(Math.round(n / 10_000) * 10_000);
 const man = (n: number) => plain(n).replace(/ 원$/, "\u00a0원");
@@ -208,7 +208,7 @@ export function LaborPaceBoard({ db }: { db: DemoDB }) {
   const head = ["현장", "공정률", "들어온 노무비", "공정 1%당", "이 속도면 완공", "지금 잡힌 노무 예상", "차이"];
   return (
     <Card className="@container scroll-mt-24" id="labor-pace" data-testid="labor-pace">
-      <CardHeader title="노무비 속도 — 이 속도면 완공 노무비" sub={`기간 선택과 관계없이 지금까지 누계 · ${CAVEAT}`} />
+      <CardHeader title="노무비 속도 — 이 속도면 완공 노무비" sub={`${CAVEAT} · 기간 선택과 관계없이 지금까지 누계`} />
       {/* 휴대폰: 현장마다 한 줄 */}
       <ul className="divide-y divide-line border-t border-line @min-[760px]:hidden">
         {rows.map((r) => (
@@ -266,7 +266,7 @@ export function LaborPaceBoard({ db }: { db: DemoDB }) {
           </tbody>
         </table>
       </div>
-      <p className="px-5 py-2.5 text-[0.74rem] text-ink-3">현장을 누르면 그 현장 ‘원가’에서 노무 잔여예상을 다시 잡거나, 이유를 적고 {PACE_ACK_DAYS}일 그대로 둘 수 있습니다 (미리 채운 값을 보고 저장해야 바뀜) · 공정률을 {PACE_STALE_DAYS}일 넘게 바꾸거나 확인하지 않은 현장은 속도가 부풀어 보여 알리지 않습니다.</p>
+      <div className="px-5 py-2.5"><BriefText scope="phone" className="text-[0.74rem] text-ink-3" testId="pace-note">현장을 누르면 그 현장 ‘원가’에서 노무 잔여예상을 다시 잡거나, 이유를 적고 {PACE_ACK_DAYS}일 그대로 둘 수 있습니다 (미리 채운 값을 보고 저장해야 바뀜) · 공정률을 {PACE_STALE_DAYS}일 넘게 바꾸거나 확인하지 않은 현장은 속도가 부풀어 보여 알리지 않습니다.</BriefText></div>
     </Card>
   );
 }

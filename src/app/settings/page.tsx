@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
-import { Check, Download, Upload, RotateCcw, Presentation, GraduationCap, FileSpreadsheet, Database, Sparkles, ShieldCheck, Gauge } from "lucide-react";
+import { Check, Download, Upload, RotateCcw, Presentation, GraduationCap, FileSpreadsheet, Database, Sparkles, ShieldCheck, Gauge, MapPinned, Palette, Sunrise, UserRound } from "lucide-react";
 import { resetDemo, setPrefs, usePrefs, type FontScale, run } from "@/lib/data/store";
 import { useMe } from "@/lib/data/hooks";
 import { THEMES } from "@/lib/theme/themes";
@@ -14,7 +14,7 @@ import { CommandError } from "@/lib/data/commands";
 import { fmtDateTime, fmtMan } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Badge, Button, Card, CardHeader, Field, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardHeader, Field, Fold, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
 import { useTour } from "@/components/tour/Tour";
 import { ResetDialog } from "@/components/device/DemoBar";
@@ -23,10 +23,13 @@ import { IS_LIVE } from "@/lib/mode";
 import { PushCard } from "@/components/PushCard";
 import { MorningBriefCard } from "@/components/admin/MorningBriefCard";
 import { PrivacyAdmin } from "@/components/admin/PrivacyAdmin";
+import { locationPolicy, retentionText, viewersText } from "@/lib/domain/privacy";
 import { downloadCsv } from "@/lib/browser/download";
 import { readCsvFile } from "@/lib/browser/readCsv";
 
 const download = downloadCsv;
+
+const FONT_LABEL: Record<FontScale, string> = { sm: "작게", md: "보통", lg: "크게", xl: "아주 크게" };
 
 export default function SettingsPage() {
   const prefs = usePrefs();
@@ -40,94 +43,78 @@ export default function SettingsPage() {
   // 실제 운영의 발주처·현장 직원: 글자 크기·알림·비밀번호만 (테마 영어 이름·AI·데이터 같은 본사용 내용이 발주처에게 보이던 문제 · D-77 리허설)
   const simple = IS_LIVE && !isManager;
 
+  const themeName = THEMES.find((t) => t.id === prefs.theme)?.name ?? "";
+  const privacy = locationPolicy(db);
+  const briefOn = db.settings?.morningBrief !== false;
+
   return (
-    <PageBody>
+    <PageBody className={simple ? undefined : "space-y-3"}>
       <PageHeader
         title="설정"
         desc={simple ? "글자 크기·알림·비밀번호를 바꿉니다." : IS_LIVE ? "화면·알림·데이터 가져오기·위험 판단 기준을 관리합니다. 화면 설정은 이 기기에만 저장됩니다." : "화면·권한 프리뷰·데모·데이터·AI 상태를 관리합니다. 모든 변경은 이 브라우저에만 저장됩니다."}
       />
 
-      <Card data-tour="theme-picker" data-testid="theme-picker">
-        <CardHeader title={simple ? "글자 크기" : "화면 · 테마 (7가지)"} sub={simple ? "이 기기에서만 바뀝니다" : "테마는 메뉴·강조색·차트 분위기만 바꾸고 본문·표·폼의 가독성은 고정합니다 · PC와 모바일 화면이 같은 테마를 공유"} />
-        {!simple && (
-        <div className="grid grid-cols-1 gap-3 px-5 pb-5 @min-[600px]:grid-cols-2 @min-[1080px]:grid-cols-4" role="radiogroup" aria-label="테마 선택">
-          {THEMES.map((t) => {
-            const on = prefs.theme === t.id;
-            return (
-              <button
-                key={t.id}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                onClick={() => setPrefs({ theme: t.id })}
-                className={cx("lift rounded-2xl border p-3 text-left", on ? "border-active ring-2 ring-active/30" : "border-line")}
-                data-testid={`theme-${t.id}`}
-              >
-                <div className="flex h-14 overflow-hidden rounded-xl ring-1 ring-black/5" aria-hidden>
-                  <span className="w-[34%]" style={{ background: t.core.shell }} />
-                  {(["primary", "secondary", "accent", "highlight", "soft"] as const).map((k) => (
-                    <span key={k} className="flex-1" style={{ background: t.core[k] }} />
-                  ))}
-                </div>
-                <p className="mt-2 flex items-center justify-between text-[0.86rem] font-bold">
-                  <span>
-                    {t.no} {t.name}
-                  </span>
-                  {on && <Check size={17} className="text-theme-ink" />}
-                </p>
-                {t.note && <p className="text-[0.72rem] text-ink-3">{t.note}</p>}
-              </button>
-            );
-          })}
-        </div>
-        )}
-        <div className={cx("flex flex-wrap items-center gap-x-8 gap-y-3 px-5 py-4", !simple && "border-t border-line")}>
-          <div className="flex items-center gap-3">
-            <span className="text-[0.86rem] font-semibold">글자 크기</span>
-            <Segmented<FontScale>
-              label="글자 크기"
-              value={prefs.fontScale}
-              onChange={(v) => setPrefs({ fontScale: v })}
-              options={[
-                { value: "sm", label: "작게", testId: "font-sm" },
-                { value: "md", label: "보통", testId: "font-md" },
-                { value: "lg", label: "크게", testId: "font-lg" },
-                { value: "xl", label: "아주 크게", testId: "font-xl" },
-              ]}
-            />
-          </div>
-          <label className="flex items-center gap-2.5 text-[0.86rem] font-semibold">
-            <input type="checkbox" className="size-4 accent-[var(--t-active)]" checked={prefs.reduceMotion} onChange={(e) => setPrefs({ reduceMotion: e.target.checked })} data-testid="reduce-motion" />
-            모션 줄이기 (상태 표시는 유지)
-          </label>
-        </div>
-      </Card>
-
-      {IS_LIVE && (
-        <Card>
-          <CardHeader title={isManager ? "계정 · 운영 관리" : "내 계정"} sub={isManager ? "로그인한 사용자 기준으로 메뉴와 데이터가 정해집니다 (서버 권한 검사)" : "비밀번호를 바꿀 수 있습니다"} />
-          <div className="flex flex-wrap gap-2 px-5 pb-5">
-            <Button onClick={() => router.push("/account")}>내 계정 · 비밀번호 변경</Button>
-            {isManager && (
-              <Button variant="cta" onClick={() => router.push("/admin")}>
-                운영 관리 (현장·사용자·설정)
-              </Button>
-            )}
-          </div>
-          <div className="px-5 pb-5">
-            <PushCard size="compact" audience={isManager ? "hq" : role === "partner" ? "partner" : "field"} />
-          </div>
-        </Card>
+      {simple ? (
+        <>
+          <Card data-tour="theme-picker" data-testid="theme-picker">
+            <CardHeader title="글자 크기" sub="이 기기에서만 바뀝니다" />
+            <TextSizeRow />
+          </Card>
+          <Card>
+            <CardHeader title="내 계정" sub="비밀번호를 바꿀 수 있습니다" />
+            <div className="flex flex-wrap gap-2 px-5 pb-5">
+              <Button onClick={() => router.push("/account")}>내 계정 · 비밀번호 변경</Button>
+            </div>
+            <div className="px-5 pb-5">
+              <PushCard size="compact" audience={role === "partner" ? "partner" : "field"} />
+            </div>
+          </Card>
+        </>
+      ) : (
+        <>
+          {/* 본사: 묶음마다 접고, 제목 줄에 지금 상태를 적는다 (D-105) — 카드 11장이 다 펼쳐져 휴대폰 9화면이던 문제 */}
+          <Fold card id="display" title="화면 · 글자 크기" hint={`글자 ${FONT_LABEL[prefs.fontScale]} · 테마 ${themeName}`} icon={<Palette size={20} />} defaultOpen tour="theme-picker">
+            <TextSizeRow />
+            <p className="px-5 pb-2 text-[0.86rem] font-semibold">테마 (7가지)</p>
+            <ThemeGrid />
+          </Fold>
+          {IS_LIVE && (
+            <Fold card id="account" title="내 계정 · 휴대폰 알림" hint="비밀번호 변경 · 이 기기 알림 켜기 · 운영 관리" icon={<UserRound size={20} />} defaultOpen anchors={["push"]}>
+              <div className="flex flex-wrap gap-2 px-5 pb-5">
+                <Button onClick={() => router.push("/account")}>내 계정 · 비밀번호 변경</Button>
+                <Button variant="cta" onClick={() => router.push("/admin")}>
+                  운영 관리 (현장·사용자·설정)
+                </Button>
+              </div>
+              <div className="px-5 pb-5">
+                <PushCard size="compact" audience="hq" />
+              </div>
+            </Fold>
+          )}
+        </>
       )}
 
       {/* 아침 알림 — 실제 운영에서는 ‘운영 관리 → 운영 설정’ (D-72) */}
-      {!IS_LIVE && isManager && <MorningBriefCard db={db} />}
+      {!IS_LIVE && isManager && (
+        <Fold id="brief" title="아침 알림" hint={briefOn ? "켜짐 · 매일 아침 7시 30분" : "꺼짐"} icon={<Sunrise size={20} />}>
+          <MorningBriefCard db={db} />
+        </Fold>
+      )}
 
       {/* 개인위치정보 규칙 — 실제 운영에서는 ‘운영 관리 → 개인위치정보’ (D-43) */}
-      {!IS_LIVE && isManager && <PrivacyAdmin db={db} role={role} />}
+      {!IS_LIVE && isManager && (
+        <Fold
+          id="privacy"
+          title="개인위치정보"
+          hint={privacy.retentionDays == null ? <b className="text-warn">보관 기간이 아직 정해지지 않았습니다</b> : `${retentionText(privacy.retentionDays)} · 좌표는 ${viewersText(privacy.viewers)}`}
+          icon={<MapPinned size={20} />}
+        >
+          <PrivacyAdmin db={db} role={role} />
+        </Fold>
+      )}
 
-      {!IS_LIVE && (<Card>
-        <CardHeader title="사용자 · 권한 프리뷰" sub="실제 로그인·보안이 아닙니다 — 역할별 화면 노출을 미리 보여주는 DEMO 기능입니다" right={<Badge tone="warn" icon={<ShieldCheck size={13} />}>시연용 · 실제 보안 아님</Badge>} />
+      {!IS_LIVE && (<Fold card id="role" title="역할 바꿔 보기" hint={`지금 ${ROLE_LABEL[prefs.role]} · 시연용 (실제 로그인·보안 아님)`} icon={<ShieldCheck size={20} />}>
+        <p className="px-5 pb-3 text-[0.82rem] text-ink-3">실제 로그인·보안이 아닙니다 — 역할별 화면 노출을 미리 보여주는 DEMO 기능입니다</p>
         <div className="flex flex-wrap gap-2 px-5" role="radiogroup" aria-label="Demo 역할">
           {(["ceo", "manager", "field", "partner"] as RoleId[]).map((r) => (
             <button
@@ -147,7 +134,7 @@ export default function SettingsPage() {
           ))}
         </div>
         <div tabIndex={0} role="region" aria-label="권한 매트릭스 표 (가로 스크롤)" className="mt-3 overflow-x-auto scroll-thin px-5 pb-5">
-          <table className="w-full min-w-[40rem] text-[0.82rem]">
+          <table className="w-full table-fixed text-[0.78rem] [word-break:keep-all] @min-[600px]:min-w-[40rem] @min-[600px]:table-auto @min-[600px]:text-[0.82rem]">
             <thead>
               <tr className="border-b border-line text-left text-[0.74rem] text-ink-3">
                 <th className="py-2">기능</th>
@@ -172,10 +159,9 @@ export default function SettingsPage() {
             </tbody>
           </table>
         </div>
-      </Card>)}
+      </Fold>)}
 
-      {!IS_LIVE && (<Card>
-        <CardHeader title="데모" sub="미팅 직전 초기화로 시나리오를 처음 상태로 되돌립니다" />
+      {!IS_LIVE && (<Fold card id="demo" title="데모 도구" hint="초기화 · 튜토리얼 다시 보기 · 시연 모드" icon={<RotateCcw size={20} />}>
         <div className="flex flex-wrap gap-2 px-5 pb-5">
           <Button variant="cta" icon={<RotateCcw size={17} />} onClick={() => setReset(true)} data-testid="settings-reset">
             데모 초기화
@@ -190,24 +176,27 @@ export default function SettingsPage() {
           )}
         </div>
         <p className="px-5 pb-5 text-[0.78rem] text-ink-3">시연 데이터 만든 시각: {fmtDateTime(db.seededAt)} · 저장 {db.rev}번째</p>
-      </Card>)}
-
-      {isManager && <DataSection />}
+      </Fold>)}
 
       {isManager && (
-      <div className="grid gap-5 @min-[1000px]:grid-cols-2">
-        <Card>
-          <CardHeader title="AI 연결 상태" right={<AiReadyButton force />} />
+        <>
+        <Fold card id="data" title={IS_LIVE ? "데이터 가져오기·내보내기" : "데이터 · 실데이터 전환 경로"} hint="원가 CSV 넣기·받기" icon={<Database size={20} />}>
+          <DataSection />
+        </Fold>
+        <Fold card id="thresholds" title={IS_LIVE ? "위험 판단 기준" : "위험 판단 기준 (DEMO 설정값)"} hint={`목표 이익률 ${db.thresholds.targetMarginPct}% · 장기 미수 ${db.thresholds.receivableDays}일 · 이익률 하락 ${db.thresholds.marginDropPp}%p`} icon={<Gauge size={20} />}>
+          <ThresholdForm thresholds={db.thresholds} />
+        </Fold>
+        <Fold card id="ai" title="AI 연결 상태" hint="외부 AI 연결 안 됨 · 규칙 기반 진단 사용 중" icon={<Sparkles size={20} />}>
           <div className="space-y-2 px-5 pb-5 text-[0.85rem] text-ink-2">
+            <AiReadyButton force />
             <p className="flex items-center gap-2">
               <Sparkles size={17} className="text-ink-3" /> <b>규칙 기반 진단</b> 사용 중 — 외부 AI 연결 안 됨
             </p>
             <p>금액·이익률 계산과 위험 감지는 결정론적 코드입니다. AI를 연결하더라도 ‘현장 위험요인 요약·우선조치 제안’ 1개 기능만 서버 API로 연결하고, 결과 실행은 사람이 승인합니다.</p>
             <p className="text-[0.78rem] text-ink-3">AI를 연결할 자리만 만들어 두었습니다 — 지금은 AI를 부르는 코드가 없습니다.</p>
           </div>
-        </Card>
-        <ThresholdCard thresholds={db.thresholds} />
-      </div>
+        </Fold>
+        </>
       )}
 
       <ResetDialog
@@ -220,6 +209,70 @@ export default function SettingsPage() {
         }}
       />
     </PageBody>
+  );
+}
+
+/** 글자 크기 · 모션 — 모든 사용자 */
+function TextSizeRow() {
+  const prefs = usePrefs();
+  return (
+    <div className={"flex flex-wrap items-center gap-x-8 gap-y-3 px-5 pb-5"}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+        <span className="text-[0.86rem] font-semibold">글자 크기</span>
+        <Segmented<FontScale>
+          label="글자 크기"
+          value={prefs.fontScale}
+          onChange={(v) => setPrefs({ fontScale: v })}
+          options={[
+            { value: "sm", label: "작게", testId: "font-sm" },
+            { value: "md", label: "보통", testId: "font-md" },
+            { value: "lg", label: "크게", testId: "font-lg" },
+            { value: "xl", label: "아주 크게", testId: "font-xl" },
+          ]}
+        />
+      </div>
+      <label className="flex items-center gap-2.5 text-[0.86rem] font-semibold">
+        <input type="checkbox" className="size-4 accent-[var(--t-active)]" checked={prefs.reduceMotion} onChange={(e) => setPrefs({ reduceMotion: e.target.checked })} data-testid="reduce-motion" />
+        모션 줄이기 (상태 표시는 유지)
+      </label>
+    </div>
+  );
+}
+
+/** 테마 7가지 — 본사 */
+function ThemeGrid() {
+  const prefs = usePrefs();
+  return (
+    <div className="grid grid-cols-2 gap-3 px-5 pb-5 @min-[1080px]:grid-cols-4" role="radiogroup" aria-label="테마 선택">
+      {THEMES.map((t) => {
+        const on = prefs.theme === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            onClick={() => setPrefs({ theme: t.id })}
+            className={cx("lift flex flex-col rounded-2xl border p-3 text-left", on ? "border-active ring-2 ring-active/30" : "border-line")}
+            data-testid={`theme-${t.id}`}
+          >
+            <div className="flex h-9 w-full overflow-hidden @min-[600px]:h-14 rounded-xl ring-1 ring-black/5" aria-hidden>
+              <span className="w-[34%]" style={{ background: t.core.shell }} />
+              {(["primary", "secondary", "accent", "highlight", "soft"] as const).map((k) => (
+                <span key={k} className="flex-1" style={{ background: t.core[k] }} />
+              ))}
+            </div>
+            <p className="mt-2 flex w-full items-center justify-between text-[0.86rem] font-bold">
+              <span>
+                {t.no} {t.name}
+              </span>
+              {on && <Check size={17} className="text-theme-ink" />}
+            </p>
+            {t.note && <p className="hidden text-[0.72rem] text-ink-3 @min-[600px]:block">{t.note}</p>}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -239,12 +292,8 @@ function DataSection() {
   };
 
   return (
-    <Card data-testid="data-section">
-      <CardHeader
-        title={IS_LIVE ? "데이터 가져오기·내보내기" : "데이터 · 실데이터 전환 경로"}
-        sub={IS_LIVE ? "기존 엑셀 원가를 CSV로 한 번에 넣거나, 입력된 원가를 CSV로 받습니다" : "시연 자료(가상)로 확인하고, 실제 운영에서는 같은 방식으로 회사 서버에 저장됩니다"}
-        right={IS_LIVE ? <Badge tone="ok">운영 DB</Badge> : <Badge tone="demo">DEMO · 브라우저 로컬 저장소</Badge>}
-      />
+    <div data-testid="data-section">
+      <p className="px-5 pb-3 text-[0.82rem] text-ink-3">{IS_LIVE ? "기존 엑셀 원가를 CSV로 한 번에 넣거나, 입력된 원가를 CSV로 받습니다" : "시연 자료(가상)로 확인하고, 실제 운영에서는 같은 방식으로 회사 서버에 저장됩니다"}</p>
       <div className="grid gap-5 px-5 pb-5 @min-[1000px]:grid-cols-2">
         <div className="space-y-3">
           <p className="text-[0.9rem] font-bold">원가 CSV 가져오기</p>
@@ -372,11 +421,11 @@ function DataSection() {
           </p>
         </div>)}
       </div>
-    </Card>
+    </div>
   );
 }
 
-function ThresholdCard({ thresholds }: { thresholds: RiskThresholds }) {
+function ThresholdForm({ thresholds }: { thresholds: RiskThresholds }) {
   const toast = useToast();
   // 이전에 저장된 기준에는 ‘기성 청구 지연’이 없을 수 있다 (D-62 · 기본 10%p)
   const withDefaults = { billingLagPp: 10, ...thresholds };
@@ -391,8 +440,8 @@ function ThresholdCard({ thresholds }: { thresholds: RiskThresholds }) {
     { k: "billingLagPp", label: "공정 대비 기성 청구 지연", unit: "%p" },
   ];
   return (
-    <Card>
-      <CardHeader title={IS_LIVE ? "위험 판단 기준" : "위험 판단 기준 (DEMO 설정값)"} sub={IS_LIVE ? "규칙 기반 진단의 기준 — 바꾸면 모든 위험 신호가 다시 계산됩니다" : "규칙 기반 진단의 기준 — 회사 실제 기준은 미팅 후 확정"} right={<Gauge size={18} className="text-ink-3" />} />
+    <>
+      <p className="px-5 pb-3 text-[0.82rem] text-ink-3">{IS_LIVE ? "규칙 기반 진단의 기준 — 바꾸면 모든 위험 신호가 다시 계산됩니다" : "규칙 기반 진단의 기준 — 회사 실제 기준은 미팅 후 확정"}</p>
       <div className="grid grid-cols-2 gap-3 px-5">
         {fields.map((f) => (
           <Field key={f.k} label={`${f.label} (${f.unit})`} htmlFor={`th-${f.k}`}>
@@ -416,6 +465,6 @@ function ThresholdCard({ thresholds }: { thresholds: RiskThresholds }) {
           기준 저장
         </Button>
       </div>
-    </Card>
+    </>
   );
 }

@@ -101,7 +101,7 @@ function SiteSchedule({ p, canSeeMoney, today }: { p: SitePlan; canSeeMoney: boo
     );
   return (
     <Card data-testid="sched-site" data-site={p.site.id} data-status={p.status}>
-      <CardHeader
+      <CardHeader subFull
         title={
           <Link href={`/sites/${p.site.id}`} className="hover:underline">
             {p.site.shortName} · {p.site.workType}
