@@ -106,7 +106,7 @@ export default function SetupPage() {
           <Field label="회사명" htmlFor="s-co" required error={errors.companyName}>
             <input id="s-co" className={inputCls} value={f.companyName} onChange={set("companyName")} />
           </Field>
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
             <Field label="이름 (첫 관리자)" htmlFor="s-name" required error={errors.name} hint="이 계정은 대표 권한(모든 화면·가입 승인)을 가집니다">
               <input id="s-name" className={inputCls} value={f.name} onChange={set("name")} autoComplete="name" />
             </Field>

@@ -128,7 +128,7 @@ export function DefectOrderModal({ db, req, onClose }: { db: DemoDB; req: Partne
             ))}
           </select>
         </Field>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="기한 (선택)" htmlFor="do-due" error={errors.dueDate} hint={req.intake ? "접수자 화면에 ‘보수 목표일’로 보입니다" : undefined}>
             <input id="do-due" type="date" min={todayIso()} className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} />
           </Field>

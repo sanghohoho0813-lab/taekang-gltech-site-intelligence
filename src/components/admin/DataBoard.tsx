@@ -60,7 +60,7 @@ export function DataBoard() {
           sub="현장마다 운영·검수에 필요한 자료 — 빠짐(빨강)은 먼저, 확인 권장(노랑)은 가능한 대로"
         />
         <div className="space-y-4 px-5 pb-5">
-          <ul className="grid gap-2 @min-[900px]:grid-cols-3" data-testid="ready-company">
+          <ul className="grid grid-cols-1 gap-2 @min-[900px]:grid-cols-3" data-testid="ready-company">
             {r.company.map((it) => (
               <ReadyRow key={it.key} it={it} />
             ))}

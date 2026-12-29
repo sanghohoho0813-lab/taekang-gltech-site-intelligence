@@ -6,6 +6,8 @@
 import { worksOnSite, type DemoDB, type DemoUser, type Site } from "./types";
 import { helpPhoneOf } from "./companyPhone";
 import { deviceVerdict } from "./device";
+import { todayIso } from "./format";
+import { progressRecorded } from "./schedule";
 import { consentState, locationPolicy, retentionText, viewersText } from "./privacy";
 
 export type LaunchStatus = "ok" | "warn" | "missing";
@@ -112,6 +114,7 @@ export function launchReport(db: DemoDB, members: MemberInfo[] | null, server: L
           ? // 사용자 화면에서 이 현장을 배정한 직원은 출근·보고·작업지시는 받는다 — 공정률을 올릴 담당만 없다 (D-77 리허설)
             { key: "owner", label: "현장 담당", status: "warn", text: `담당 미지정 — ${crewOf(site)[0].name}${crewOf(site).length > 1 ? ` 외 ${crewOf(site).length - 1}명` : ""}이 일하지만 공정률은 현장 담당만 올립니다. 한 명을 담당으로 정하세요`, fix: "sites" }
           : { key: "owner", label: "현장 담당", status: "missing", text: "현장 직원이 지정되지 않았습니다 — 보고·작업지시를 받을 사람이 없습니다", fix: "sites" },
+      ...(site.startDate < todayIso() && !progressRecorded(db, site) ? [{ key: "progress", label: "지금 공정률", status: "warn" as const, text: "0% — 이미 공사 중이면 지금 공정률을 넣어 주세요. 공정 일정과 발주처 포털이 0%로 보입니다", fix: "sites" as const }] : []),
       site.stages.length
         ? { key: "stages", label: "공정 단계", status: "ok", text: `${site.stages.length}개` }
         : { key: "stages", label: "공정 단계", status: "warn", text: "없음 — 공정 일정·보고의 ‘공정 진척’이 비어 보입니다", fix: "sites" },

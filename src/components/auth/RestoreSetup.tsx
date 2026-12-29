@@ -194,7 +194,7 @@ export function RestoreSetup({ codeRequired, onDone }: { codeRequired: boolean; 
           <p className="mt-0.5 break-all text-[0.78rem] text-ink-3">{file.name}</p>
         </div>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
+      <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label="대표 이메일 (백업 속 로그인 아이디)" htmlFor="r-email" required error={errors.email} hint={file && file.peek.ceoEmails.length > 1 ? `백업 속 대표: ${file.peek.ceoEmails.join(", ")}` : undefined}>
           <input id="r-email" type="email" className={inputCls} value={f.email} onChange={set("email")} autoComplete="username" data-testid="restore-email" />
         </Field>

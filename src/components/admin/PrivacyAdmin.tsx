@@ -74,7 +74,7 @@ export function PrivacyAdmin({ db, role }: { db: DemoDB; role: RoleId }) {
               좌표가 지워지지 않고 계속 쌓입니다. 법률·노무 전문가와 정한 기간을 넣어 주세요. 정하면 그 기간이 지난 좌표를 매일 자동으로 지웁니다.
             </Notice>
           )}
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="좌표 보관 기간" htmlFor="pv-days" error={errors.retentionDays} hint="지나면 좌표·거리·오차를 지웁니다. 출퇴근 시각과 현장 안/밖 판정은 근무 기록으로 남습니다.">
               <select id="pv-days" className={inputCls} value={days} onChange={(e) => setDays(e.target.value)} disabled={!isCeo} data-testid="privacy-days">
                 {CHOICES.map((c) => (
@@ -118,7 +118,7 @@ export function PrivacyAdmin({ db, role }: { db: DemoDB; role: RoleId }) {
         <Card data-testid="privacy-stats">
           <CardHeader title="좌표 보관 현황" sub={policy.purgedOn ? `마지막 자동 정리 ${fmtDate(policy.purgedOn)}` : "아직 자동 정리 기록 없음"} />
           <div className="space-y-3 px-5 pb-5">
-            <div className="grid gap-2 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
               <Stat label="좌표가 남은 기록" value={`${stats.count}건`} testId="privacy-count" />
               <Stat label="가장 오래된 좌표" value={stats.oldest ? fmtDate(stats.oldest) : "—"} />
               <Stat label="좌표를 지운 기록" value={`${stats.purged}건`} sub="판정만 남음" />

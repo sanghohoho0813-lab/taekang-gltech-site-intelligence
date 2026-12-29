@@ -174,7 +174,7 @@ function Orders({ db }: { db: DemoDB }) {
     }
   };
   return (
-    <div className="grid gap-5 @min-[1100px]:grid-cols-[22rem_minmax(0,1fr)]">
+    <div className="grid grid-cols-1 gap-5 @min-[1100px]:grid-cols-[22rem_minmax(0,1fr)]">
       <Card data-testid="wo-create">
         <CardHeader title="새 작업지시" sub="현장 직원 휴대폰 ‘본사 요청’에 바로 나타납니다" />
         <div className="space-y-3 px-5 pb-5">
@@ -192,7 +192,8 @@ function Orders({ db }: { db: DemoDB }) {
               {ownerOk && <option value="">현장 담당</option>}
               {people.map((u) => (
                 <option key={u.id} value={u.id}>
-                  {u.name} · {u.title}
+                  {u.name}
+                  {u.title ? ` · ${u.title}` : ""}
                 </option>
               ))}
             </select>

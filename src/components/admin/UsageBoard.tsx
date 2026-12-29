@@ -84,7 +84,7 @@ export function UsageBoard() {
 
       <Card data-testid="usage-response">
         <CardHeader title="본사 응답 시간" sub="현장·고객이 보낸 것에 본사가 답하기까지 (중앙값)" />
-        <ul className="grid gap-px border-t border-line bg-line @min-[900px]:grid-cols-4">
+        <ul className="grid grid-cols-1 gap-px border-t border-line bg-line @min-[900px]:grid-cols-4">
           {u.response.map((r) => (
             <li key={r.key} className="bg-surface px-5 py-3.5" data-testid="usage-resp" data-key={r.key}>
               <p className="text-[0.82rem] font-semibold text-ink-2">{r.label}</p>

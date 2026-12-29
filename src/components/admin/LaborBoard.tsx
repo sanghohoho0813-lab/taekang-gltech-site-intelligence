@@ -263,7 +263,7 @@ function SiteLabor({ r }: { r: LaborSite }) {
 }
 
 function Stat({ label, value, sub, tone, testId }: { label: string; value: string; sub?: string; tone?: "ok" | "err"; testId?: string }) {
-  return <MetricTile label={label} value={<span className="whitespace-nowrap text-[1.12rem] @min-[760px]:text-[1.3rem]">{value}</span>} sub={sub} tone={tone === "ok" ? undefined : tone} testId={testId} compact />;
+  return <MetricTile label={label} value={value} sub={sub} tone={tone === "ok" ? undefined : tone} testId={testId} compact />;
 }
 
 /**

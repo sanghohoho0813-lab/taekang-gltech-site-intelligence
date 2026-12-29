@@ -16,7 +16,7 @@ const DEFAULT_FOR: Record<string, ManualId> = { field: "field", partner: "partne
 function withLabels(text: string): ReactNode[] {
   return text.split(/(‘[^’]+’)/g).map((part, i) =>
     part.startsWith("‘") ? (
-      <b key={i} className={cx("rounded-md bg-active-soft px-1 font-bold text-theme-ink [box-decoration-break:clone] print:bg-transparent print:px-0", part.length <= 14 && "whitespace-nowrap")}>
+      <b key={i} className={cx("rounded-md bg-active-soft px-1 font-bold text-theme-ink [box-decoration-break:clone] print:bg-transparent print:px-0", part.length <= 9 && "whitespace-nowrap")}>
         {part}
       </b>
     ) : (

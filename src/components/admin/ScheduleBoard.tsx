@@ -2,6 +2,7 @@
 
 /** 본사 — 공정 일정 (계획 대비 실제·늦은 일수·준공 예상·지연 경비 추정·출근 공백) */
 import { MetricTile } from "@/components/domain/Widgets";
+import { useState } from "react";
 import Link from "next/link";
 import { AlertTriangle, CalendarClock, CircleCheck } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
@@ -9,7 +10,8 @@ import { sitePlan, STAGE_STATUS_LABEL, type SitePlan, type StageStatus } from "@
 import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
 import { IS_LIVE } from "@/lib/mode";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Card, CardHeader, EmptyState, Notice, PageSkeleton, cx } from "@/components/ui/primitives";
+import { Button, Card, CardHeader, EmptyState, Notice, PageSkeleton, cx } from "@/components/ui/primitives";
+import { ProgressModal } from "./SitesAdmin";
 
 const STAGE_TONE: Record<StageStatus, string> = {
   done: "bg-ok-bg text-ok",
@@ -33,11 +35,12 @@ function PlanBar({ planned, actual, label }: { planned: number; actual: number; 
 }
 
 export function ScheduleBoard() {
-  const { db, canSeeMoney } = useMe();
+  const { db, canSeeMoney, role } = useMe();
   if (!db) return <PageSkeleton />;
   const today = todayIso();
   const plans = db.sites.filter((s) => s.status === "active").map((s) => sitePlan(db, s, today));
   const behind = plans.filter((p) => p.status === "behind");
+  const unknown = plans.filter((p) => p.status === "no_progress");
   const overdue = plans.flatMap((p) => p.stages.filter((s) => s.status === "overdue" || s.status === "not_started_late").map((s) => ({ p, s })));
   const gaps = plans.filter((p) => p.noAttendanceDays.length > 0);
 
@@ -48,8 +51,8 @@ export function ScheduleBoard() {
         desc="공정 단계 기간으로 오늘까지 ‘계획상 몇 %’여야 하는지 계산해 실제 공정률과 비교합니다. 계산 규칙이며 예측 AI가 아닙니다."
       />
 
-      <div className="grid gap-3 @min-[760px]:grid-cols-3" data-testid="sched-summary">
-        <SummaryTile tone={behind.length ? "err" : "ok"} label="계획보다 늦은 현장" value={`${behind.length}곳`} sub={behind.map((p) => `${p.site.shortName} 약 ${p.delayDays}일`).join(" · ") || "없음"} />
+      <div className="grid grid-cols-1 gap-3 @min-[760px]:grid-cols-3" data-testid="sched-summary">
+        <SummaryTile tone={behind.length ? "err" : "ok"} label="계획보다 늦은 현장" value={`${behind.length}곳`} sub={[...behind.map((p) => `${p.site.shortName} 약 ${p.delayDays}일`), ...(unknown.length ? [`공정률 기록 없음 ${unknown.length}곳`] : [])].join(" · ") || "없음"} />
         <SummaryTile tone={overdue.length ? "err" : "ok"} label="기한 지났거나 시작 못 한 공정" value={`${overdue.length}개`} sub={overdue.slice(0, 3).map(({ p, s }) => `${p.site.shortName} ${s.stage.name}`).join(" · ") || "없음"} />
         <SummaryTile tone={gaps.length ? "warn" : "ok"} label="공정 중인데 출근 없는 날" value={`${gaps.reduce((a, p) => a + p.noAttendanceDays.length, 0)}일`} sub={gaps.map((p) => `${p.site.shortName} ${p.noAttendanceDays.length}일`).join(" · ") || "최근 14일 없음"} />
       </div>
@@ -61,7 +64,7 @@ export function ScheduleBoard() {
       ) : (
         <div className="grid gap-5">
           {plans.map((p) => (
-            <SiteSchedule key={p.site.id} p={p} canSeeMoney={canSeeMoney} today={today} />
+            <SiteSchedule key={p.site.id} p={p} canSeeMoney={canSeeMoney} canEdit={role === "ceo" || role === "manager"} today={today} />
           ))}
         </div>
       )}
@@ -77,13 +80,18 @@ function SummaryTile({ tone, label, value, sub }: { tone: "ok" | "warn" | "err";
   return <MetricTile label={label} value={value} sub={sub} tone={tone === "ok" ? undefined : tone} />;
 }
 
-function SiteSchedule({ p, canSeeMoney, today }: { p: SitePlan; canSeeMoney: boolean; today: string }) {
+function SiteSchedule({ p, canSeeMoney, canEdit, today }: { p: SitePlan; canSeeMoney: boolean; canEdit: boolean; today: string }) {
+  const [editing, setEditing] = useState(false);
   // 앞선 공정이 늦은 공정을 가려 '계획대로'로 보이지 않게, 기한 지난 공정은 따로 알린다
   const lateStages = p.stages.filter((s) => s.status === "overdue" || s.status === "not_started_late").length;
   const head =
     p.status === "behind" ? (
       <span className="inline-flex items-center gap-1 font-bold text-err">
         <AlertTriangle size={16} aria-hidden /> 계획보다 약 {p.delayDays}일 늦음
+      </span>
+    ) : p.status === "no_progress" ? (
+      <span className="inline-flex items-center gap-1 font-bold text-warn">
+        <AlertTriangle size={16} aria-hidden /> 공정률 기록 없음
       </span>
     ) : p.status === "ahead" ? (
       <span className="inline-flex items-center gap-1 font-bold text-ok">
@@ -128,6 +136,17 @@ function SiteSchedule({ p, canSeeMoney, today }: { p: SitePlan; canSeeMoney: boo
       />
       <div className="space-y-3 px-5 pb-5">
         <PlanBar planned={p.plannedPct} actual={p.actualPct} label={`${p.site.shortName} 전체`} />
+        {p.status === "no_progress" && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-warn-bg px-3 py-2 text-[0.84rem]" data-testid="sched-no-progress">
+            <p className="min-w-0 flex-1 basis-60">아직 공정률을 한 번도 넣지 않은 현장입니다. 지금 공정률을 넣으면 늦었는지 계산합니다.</p>
+            {canEdit && (
+              <Button size="sm" onClick={() => setEditing(true)} data-testid="sched-set-progress">
+                공정률 넣기
+              </Button>
+            )}
+          </div>
+        )}
+        {editing && <ProgressModal site={p.site} onClose={() => setEditing(false)} />}
         {canSeeMoney && p.status === "behind" && p.delayDays > 0 && p.dailyOverhead > 0 && (
           <p className="rounded-xl bg-err-bg px-3 py-2 text-[0.84rem]" data-testid="sched-cost">
             지연 경비 추정 <b className="num">{fmtMan(p.delayCost)}</b> — 현장경비 하루 약 {fmtMan(p.dailyOverhead)} × {p.delayDays}일 (인건비·장비 대기비 제외)

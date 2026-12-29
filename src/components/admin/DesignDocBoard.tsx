@@ -92,7 +92,7 @@ export function DesignDocBoard() {
         </Sec>
 
         <Sec no="2" title="업무 흐름" testId="design-flows">
-          <div className="grid gap-3 @min-[760px]:grid-cols-2 print:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 @min-[760px]:grid-cols-2 print:grid-cols-2">
             {FLOWS.map((f) => (
               <div key={f.key} className="break-inside-avoid rounded-lg border border-line-strong p-3" data-testid="design-flow">
                 <p className="text-[0.92rem] font-extrabold">{f.title}</p>

@@ -224,7 +224,7 @@ function Intro({ onFile, busy, trySample, downloadSample, month }: { onFile: (f:
             파일 고르기
           </Button>
         </div>
-        <ol className="grid gap-2 text-[0.86rem] text-ink-2 @min-[760px]:grid-cols-3">
+        <ol className="grid grid-cols-1 gap-2 text-[0.86rem] text-ink-2 @min-[760px]:grid-cols-3">
           <li className="rounded-xl bg-surface-2 px-3.5 py-3">
             <b className="text-ink">① 이 컴퓨터에서 읽고 검산</b>
             <br />
@@ -364,7 +364,7 @@ function Preview({ db, draft, setDraft, onDone, toast }: { db: DemoDB; draft: Dr
 
           <div>
             <p className="mb-1.5 text-[0.86rem] font-bold text-ink">검산 {s.checks.filter((c) => c.level === "ok").length}/{s.checks.length} 맞음</p>
-            <ul className="grid gap-1.5 @min-[760px]:grid-cols-2" data-testid="payroll-checks">
+            <ul className="grid grid-cols-1 gap-1.5 @min-[760px]:grid-cols-2" data-testid="payroll-checks">
               {s.checks.map((c) => (
                 <li key={c.key} className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[0.84rem]" data-testid="payroll-check" data-level={c.level}>
                   {c.level === "ok" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-ok" aria-hidden /> : c.level === "warn" ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden /> : <Info size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />}
@@ -646,7 +646,7 @@ function Report({ db, st }: { db: DemoDB; st: LaborStatement }) {
       <Trend r={r} />
       <Card>
         <CardHeader title="검산" sub="명세서를 올릴 때 이 컴퓨터에서 확인한 결과" />
-        <ul className="grid gap-1.5 px-5 pb-5 @min-[760px]:grid-cols-2">
+        <ul className="grid grid-cols-1 gap-1.5 px-5 pb-5 @min-[760px]:grid-cols-2">
           {st.checks.map((c) => (
             <li key={c.key} className="flex items-start gap-2 rounded-xl bg-surface-2 px-3 py-2 text-[0.84rem]" data-level={c.level}>
               {c.level === "ok" ? <CheckCircle2 size={16} className="mt-0.5 shrink-0 text-ok" aria-hidden /> : c.level === "warn" ? <AlertTriangle size={16} className="mt-0.5 shrink-0 text-warn" aria-hidden /> : <Info size={16} className="mt-0.5 shrink-0 text-ink-3" aria-hidden />}
@@ -775,7 +775,7 @@ function DayGrid({ r }: { r: StatementReport }) {
             </tbody>
           </table>
         </div>
-        <div className="grid gap-2 @min-[760px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 @min-[760px]:grid-cols-2">
           {rows
             .filter((x) => x.site)
             .map((x, i) => (
@@ -811,7 +811,7 @@ function DayGrid({ r }: { r: StatementReport }) {
 function JobsRates({ r }: { r: StatementReport }) {
   const maxPeople = Math.max(1, ...r.rates.map((x) => x.people));
   return (
-    <div className="grid gap-5 @min-[900px]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
       <Card>
         <CardHeader title="직종별" sub="사람 수는 현장별로 센 합 (두 현장에서 일하면 두 번)" />
         <div className="overflow-x-auto px-2 pb-4">

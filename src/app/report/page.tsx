@@ -152,7 +152,7 @@ function ReportInner() {
       <Card className="print-card @container">
         <CardHeader title="2. 현장별 변경 전후 손익" sub={`시작 = ${BASE_LABEL} · 단위 억 원 · 부가세 별도 · 승인 전 변경공사는 이익 미반영`} />
         {/* 휴대폰: 현장마다 카드 (7칸 표는 이익·미수가 화면 밖으로 밀려 안 보였다 · D-66) */}
-        <ul className="grid divide-y divide-line border-t border-line @min-[40rem]:grid-cols-2 @min-[40rem]:divide-y-0 @min-[40rem]:gap-px @min-[40rem]:bg-line @min-[50rem]:hidden print:hidden" data-testid="report-compare-cards">
+        <ul className="grid grid-cols-1 divide-y divide-line border-t border-line @min-[40rem]:grid-cols-2 @min-[40rem]:divide-y-0 @min-[40rem]:gap-px @min-[40rem]:bg-line @min-[50rem]:hidden print:hidden" data-testid="report-compare-cards">
           {db.sites.map((s) => {
             const f = fin[s.id];
             const b = db.baseline[s.id];
@@ -240,7 +240,7 @@ function ReportInner() {
         </div>
       </Card>
 
-      <div className="grid gap-5 @min-[1000px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 @min-[1000px]:grid-cols-2">
         <Card className="print-card">
           <CardHeader title="3. 관련 현장보고 · 원가 이벤트" sub={`${BASE_LABEL} 이후 입력분`} />
           {sessionEntries.length === 0 && sessionReports.length === 0 ? (
@@ -391,7 +391,7 @@ function ReportInner() {
         )}
       </Card>
 
-      <div className="grid gap-5 @min-[1000px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 @min-[1000px]:grid-cols-2">
         <Card className="print-card">
           <CardHeader title="6. 미수 · 변경공사" />
           <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">

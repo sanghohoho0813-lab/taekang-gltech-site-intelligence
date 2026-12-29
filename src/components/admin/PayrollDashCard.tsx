@@ -6,7 +6,7 @@
  * 숫자는 노무비 명세서 화면과 같은 계산(statementReport) — 결정론적 계산, AI 아님.
  */
 import Link from "next/link";
-import { useMemo, type ReactNode } from "react";
+import { useMemo } from "react";
 import { ChevronRight, Upload } from "lucide-react";
 import { MetricTile } from "@/components/domain/Widgets";
 import { Card, CardHeader } from "@/components/ui/primitives";
@@ -20,7 +20,6 @@ const mLabel = (m: string) => `${Number(m.slice(5))}월`;
 const signedMan = (n: number) => `${n >= 0 ? "+" : "−"}${fmtMan(Math.abs(n))}`;
 /** 카드 숫자는 만 원 단위로 반올림 · 한 줄 (휴대폰에서 ‘7,949.5만 / 원’처럼 꺾이지 않게) — 정확한 금액은 ‘자세히’ */
 const man0 = (n: number) => fmtMan(Math.round(n / 10_000) * 10_000);
-const Big = ({ children }: { children: ReactNode }) => <span className="whitespace-nowrap text-[1.12rem] @min-[400px]:text-[1.3rem]">{children}</span>;
 
 export function PayrollDashCard({ db }: { db: DemoDB }) {
   const st = activeStatements(db)[0];
@@ -51,15 +50,15 @@ export function PayrollDashCard({ db }: { db: DemoDB }) {
           <ChevronRight size={16} className="shrink-0 text-ink-3" aria-hidden />
         </Link>
       )}
-      <div className="grid gap-5 px-5 pb-5 @min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
+      <div className="grid grid-cols-1 gap-5 px-5 pb-5 @min-[760px]:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)]">
         <div className="grid content-start grid-cols-2 gap-2">
-          <MetricTile compact label="지급액" value={<Big>{man0(st.gross)}</Big>} sub={prevGross === null ? `실수령 ${man0(st.net)}` : `지난 명세서보다 ${signedMan(Math.round(prevGross / 10_000) * 10_000)}`} testId="dash-payroll-gross" />
-          <MetricTile compact label="공수 · 사람" value={<Big>{st.manDays}공수</Big>} sub={`${st.people}명${st.multiSite ? ` · 두 현장 이상 ${st.multiSite}명` : ""}`} />
-          <MetricTile compact label="평균 일당" value={<Big>{fmtMan(r.avgRate)}</Big>} sub={`회사 기본 일당 ${fmtMan(r.dayRate)}`} tone={rateOff ? "warn" : undefined} />
+          <MetricTile compact label="지급액" value={man0(st.gross)} sub={prevGross === null ? `실수령 ${man0(st.net)}` : `지난 명세서보다 ${signedMan(Math.round(prevGross / 10_000) * 10_000)}`} testId="dash-payroll-gross" />
+          <MetricTile compact label="공수 · 사람" value={`${st.manDays}공수`} sub={`${st.people}명${st.multiSite ? ` · 두 현장 이상 ${st.multiSite}명` : ""}`} />
+          <MetricTile compact label="평균 일당" value={fmtMan(r.avgRate)} sub={`회사 기본 일당 ${fmtMan(r.dayRate)}`} tone={rateOff ? "warn" : undefined} />
           <MetricTile
             compact
             label="원가에 맞춘 금액"
-            value={r.applied.n ? <Big>{r.applied.added > 0 ? `+${man0(r.applied.added)}` : "0원"}</Big> : "—"}
+            value={r.applied.n ? (r.applied.added > 0 ? `+${man0(r.applied.added)}` : "0원") : "—"}
             sub={r.applied.n ? (r.applied.added > 0 ? `올리기 전엔 실제 지급액의 ${share}%만 원가에 있었음` : `현장 ${r.applied.n}곳 이미 맞음`) : "원가에 넣은 현장 없음"}
             tone={r.applied.added > 0 ? "warn" : undefined}
             testId="dash-payroll-added"

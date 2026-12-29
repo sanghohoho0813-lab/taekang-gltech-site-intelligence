@@ -11,6 +11,7 @@ import Link from "next/link";
 import { BadgeCheck, Ban, ChevronDown, CircleSlash, FilePlus2, MessageSquarePlus, RotateCcw, Send, Undo2 } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls, useOlder } from "@/components/ui/primitives";
+import { FitNumber } from "@/components/domain/Widgets";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
@@ -256,7 +257,9 @@ function Mini({ label, value, sub, tone, testId }: { label: string; value: strin
   return (
     <div className={cx("rounded-xl border px-3.5 py-3", tone === "warn" ? "border-warn/40 bg-warn-bg" : "border-line")} data-testid={testId}>
       <p className="text-[0.76rem] font-semibold text-ink-3">{label}</p>
-      <p className="num whitespace-nowrap text-[1.1rem] font-extrabold">{value}</p>
+      <p className="num font-extrabold">
+        <FitNumber rem={1.1}>{value}</FitNumber>
+      </p>
       <p className="text-[0.74rem] text-ink-3">{sub}</p>
     </div>
   );

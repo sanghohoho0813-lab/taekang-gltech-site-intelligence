@@ -47,6 +47,8 @@ export interface SaveSiteInput {
   /** basePct: 수정 창을 열 때의 공정률 — 그 뒤 현장이 바꿨고 이 창에서는 손대지 않았으면 현장 값을 지킨다 (D-65 점검 반영) */
   stages?: { id?: string; name: string; startDate: string; endDate: string; progressPct?: number; basePct?: number }[];
   illustration?: Site["illustration"];
+  /** 새로 등록할 때만 — 이미 공사 중인 현장의 지금 공정률. 공정 단계를 함께 넣으면 단계 값으로 계산하고 이 값은 쓰지 않는다 (D-108) */
+  progressPct?: number;
   /** ‘준공’으로 바꿀 때 하자보증 준공(인도)일 — 보증 기간은 넣었는데 준공일이 비어 있을 때만 (D-71) */
   warrantyCompletedDate?: string;
   idempotencyKey?: string;
@@ -100,6 +102,7 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
     if (!DATE_RE.test(s.startDate) || !DATE_RE.test(s.endDate) || s.endDate < s.startDate) errors[`stages.${i}`] = "공정 단계 기간을 확인해주세요.";
     if (s.progressPct !== undefined && (s.progressPct < 0 || s.progressPct > 100)) errors[`stages.${i}`] = "공정률은 0~100";
   });
+  if (!input.id && input.progressPct !== undefined && (typeof input.progressPct !== "number" || !Number.isFinite(input.progressPct) || input.progressPct < 0 || input.progressPct > 100)) errors.progressPct = "공정률은 0~100 사이로 넣어 주세요.";
   const dupShort = db0.sites.find((s) => s.shortName === shortName && s.id !== input.id);
   if (dupShort) errors.shortName = "같은 약칭의 현장이 있습니다.";
   if (Object.keys(errors).length) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", errors);
@@ -137,7 +140,7 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
       startDate: input.startDate,
       endDate: input.endDate,
       // 단계를 넣고 등록하면 전체 공정률도 단계에서 (기간 가중) — 0%로 남지 않게 (D-77 리허설)
-      progressPct: stagesWeightedPct(stageRows) ?? 0,
+      progressPct: stagesWeightedPct(stageRows) ?? Math.round(input.progressPct ?? 0),
       progressAt: at,
       managerUserId: input.managerUserId ?? "",
       fieldUserId: input.fieldUserId ?? "",

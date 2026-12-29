@@ -8,6 +8,7 @@ import { COST_CATEGORIES } from "./labels";
 import { daysBetween } from "./format";
 import { shiftDate } from "./attendance";
 import { teamRate } from "./labor";
+import { progressRecorded } from "./schedule";
 
 export type ReadyStatus = "ok" | "warn" | "missing";
 export type ReadyFix = "site" | "geo" | "billing" | "change" | "crew" | "rates" | "cost" | "forecast" | "partner" | "settings";
@@ -59,6 +60,7 @@ export function siteReadiness(db: DemoDB, site: Site, today: string): SiteReadin
     "site",
   );
   add("geo", "현장 위치(출근 기준점)", site.geo ? "ok" : "missing", site.geo ? `반경 ${site.geo.radiusM}m` : "위치가 없어 출근·보고 위치를 ‘현장 안/밖’으로 판정할 수 없습니다", "geo");
+  if (started && runningDays >= 7 && site.status === "active" && !progressRecorded(db, site)) add("progress", "지금 공정률", "missing", `착공한 지 ${runningDays}일인데 공정률이 0%입니다 — 공정 일정·대표 보고서·발주처 포털이 0%로 보입니다`, "site");
   add("stages", "공정 단계", site.stages.length ? "ok" : "warn", site.stages.length ? `${site.stages.length}단계` : "공정 단계가 없어 늦은 공정을 단계별로 볼 수 없습니다", "site");
 
   // 2) 지난 자료 (진행 중 현장이면 이관 필요)

@@ -36,13 +36,22 @@ export interface SitePlan {
   totalDays: number;
   plannedEnd: string;
   forecastEnd: string;
-  status: "behind" | "on_track" | "ahead" | "no_plan";
+  status: "behind" | "on_track" | "ahead" | "no_plan" | "no_progress";
   stages: StagePlan[];
   /** 현장경비 실행예산 기준 하루 경비 (원) — 금액 권한이 없으면 0 */
   dailyOverhead: number;
   delayCost: number;
   /** 최근 14일 중 출근 기록이 하나도 없는 날 (출퇴근 기록을 쓰기 시작한 뒤, 일요일·공휴일 제외) */
   noAttendanceDays: string[];
+}
+
+/**
+ * 공정률을 한 번이라도 넣었는지 (D-108) — 공사 중인 현장을 새로 등록하면 0%로 시작한다.
+ * 아무도 넣지 않은 0%를 ‘28일 늦음’으로 읽지 않게, 늦음 대신 ‘공정률 기록 없음’으로 알린다.
+ */
+export function progressRecorded(db: Pick<DemoDB, "reports" | "activityLogs">, site: Site): boolean {
+  if (site.progressPct > 0 || site.stages.some((s) => s.progressPct > 0)) return true;
+  return db.reports.some((r) => r.siteId === site.id && !!r.progress && r.status !== "voided") || (db.activityLogs ?? []).some((l) => l.siteId === site.id && l.type === "progress");
 }
 
 /** 이 이상 늦으면 '늦음' (%p) */
@@ -85,7 +94,7 @@ export function sitePlan(db: DemoDB, site: Site, today: string): SitePlan {
   const forecastEnd = shiftDate(site.endDate, Math.max(0, delayDays));
   const overhead = db.budgets.find((b) => b.siteId === site.id && b.category === "overhead")?.amount ?? 0;
   const dailyOverhead = overhead > 0 ? Math.round(overhead / totalDays) : 0;
-  const status: SitePlan["status"] = !site.stages.length && today < site.startDate ? "no_plan" : gapPp >= BEHIND_PP ? "behind" : gapPp <= -BEHIND_PP ? "ahead" : "on_track";
+  const status: SitePlan["status"] = !site.stages.length && today < site.startDate ? "no_plan" : gapPp >= BEHIND_PP ? (progressRecorded(db, site) ? "behind" : "no_progress") : gapPp <= -BEHIND_PP ? "ahead" : "on_track";
   return {
     site,
     hasStages: site.stages.length > 0,

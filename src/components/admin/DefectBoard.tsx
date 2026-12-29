@@ -355,7 +355,7 @@ function DefectDetail({ db, row, onReply, onCheck }: { db: DemoDB; row: DefectRo
   const woDone = !!row.wo && (row.wo.status === "done" || row.wo.status === "confirmed");
   const doneOnly = woDone ? (row.wo!.donePhotoIds ?? []).filter((id) => !(r.replyPhotoIds ?? []).includes(id)) : [];
   return (
-    <div id={`defect-detail-${r.id}`} className="mt-3 grid gap-4 rounded-xl border border-line bg-surface-2/60 p-4 @min-[900px]:grid-cols-[1fr_minmax(16rem,22rem)]" data-testid="defect-detail">
+    <div id={`defect-detail-${r.id}`} className="mt-3 grid grid-cols-1 gap-4 rounded-xl border border-line bg-surface-2/60 p-4 @min-[900px]:grid-cols-[1fr_minmax(16rem,22rem)]" data-testid="defect-detail">
       <div className="min-w-0 space-y-2">
         {r.description.replace(/\s+/g, " ").trim() !== r.title && <p className="whitespace-pre-wrap text-[0.88rem] leading-relaxed [overflow-wrap:anywhere]" data-testid="defect-detail-desc">{r.description}</p>}
         {r.intake ? (

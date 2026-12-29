@@ -128,7 +128,10 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
   });
   const [budgets, setBudgets] = useState<Record<CostCategory, string>>(() => Object.fromEntries(COST_CATEGORIES.map((c) => [c, wonText(budget(c))])) as Record<CostCategory, string>);
   // base: 창을 연 때의 공정률 — 저장할 때 함께 보내 그 사이 현장이 바꾼 값을 덮어쓰지 않게 (D-65)
+  // 공사 중인 현장을 새로 등록할 때 — 0%로 시작해 ‘계획보다 늦음’으로 보이지 않게 (D-108)
+  const [startPct, setStartPct] = useState(0);
   const [stages, setStages] = useState<StageRow[]>(() => (site?.stages ?? []).map((s) => ({ key: s.id, ...s, base: s.progressPct })));
+  const askPct = !site && f.status !== "completed" && !!f.startDate && f.startDate < todayIso() && !stages.some((s) => s.name.trim());
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [key] = useState(() => uid("idem"));
@@ -171,6 +174,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
         budgets: budgetNums,
         stages: stages.filter((s) => s.name.trim()).map(({ id, name, startDate, endDate, progressPct, base }) => ({ id, name, startDate, endDate, progressPct, ...(id && base !== undefined ? { basePct: base } : {}) })),
         ...(askWarrantyStart && wDone ? { warrantyCompletedDate: wDone } : {}),
+        ...(askPct ? { progressPct: startPct } : {}),
         idempotencyKey: site ? undefined : key,
       });
       toast.push({ tone: "ok", title: r.created ? "현장을 등록했습니다" : "현장 정보를 저장했습니다", desc: f.shortName });
@@ -201,7 +205,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
       }
     >
       <div className="space-y-5">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="현장명" htmlFor="sf-name" required error={errors.name}>
             <input id="sf-name" className={inputCls} value={f.name} onChange={set("name")} placeholder="예) ○○물류센터 신축공사 커튼월·창호" />
           </Field>
@@ -232,6 +236,21 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
           <Field label="준공 예정일" htmlFor="sf-end" required error={errors.endDate}>
             <input id="sf-end" type="date" className={inputCls} value={f.endDate} onChange={set("endDate")} />
           </Field>
+          {askPct && (
+            <div className="rounded-xl border border-line bg-surface-2 px-3.5 py-3 sm:col-span-2" data-testid="sf-progress">
+              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+                <label htmlFor="sf-pct" className="text-[0.86rem] font-bold">
+                  지금 공정률
+                </label>
+                <span className="w-32">
+                  <PctInput id="sf-pct" label="지금 공정률" value={startPct} onChange={setStartPct} />
+                </span>
+              </div>
+              <p className="mt-1 text-[0.76rem] text-ink-3">
+                {errors.progressPct ?? "착공일이 지난 현장입니다. 대략이라도 넣어 주세요 — 비워 두면 공정 일정과 발주처 포털이 0%로 보입니다. 아래에 공정 단계를 넣으면 단계로 계산합니다."}
+              </p>
+            </div>
+          )}
           {f.status === "completed" && site && (
             <div className="rounded-xl border border-line bg-surface-2 px-3.5 py-3 sm:col-span-2" data-testid="sf-warranty">
               {askWarrantyStart ? (
@@ -278,7 +297,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
 
         <div className="rounded-2xl border border-line bg-surface-2 p-4">
           <p className="text-[0.92rem] font-bold">계약 · 실행예산 (원, 부가세 별도)</p>
-          <div className="mt-3 grid gap-3 sm:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <MoneyField id="sf-contract" label="원 계약금액" required value={f.contract} onChange={(v) => setF({ ...f, contract: v })} error={errors.contractAmount} />
             <Field label="계약일" htmlFor="sf-signed">
               <input id="sf-signed" type="date" className={inputCls} value={f.signedDate} onChange={set("signedDate")} />

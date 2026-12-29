@@ -237,7 +237,7 @@ export function IntakeCard({ db, siteId }: { db: DemoDB; siteId: string }) {
         )}
         {opened.length < INTAKE_MAX_OPEN_PER_SITE ? (
           <form
-            className="grid gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
+            className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_auto] sm:items-end"
             onSubmit={(e) => {
               e.preventDefault();
               void create();
@@ -657,7 +657,7 @@ export function PhoneDefectModal({ db, siteId, defaultSiteId, onClose }: { db: D
         </Field>
         <fieldset className="space-y-3 rounded-xl border border-line bg-surface-2 p-3">
           <legend className="px-1 text-[0.82rem] font-bold">전화한 분 (선택)</legend>
-          <div className="grid gap-3 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label="이름" htmlFor="pd-name" error={errors.name}>
               <input id="pd-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} maxLength={30} data-testid="phone-defect-name" />
             </Field>

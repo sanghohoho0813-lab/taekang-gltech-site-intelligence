@@ -51,7 +51,7 @@ export default function WhyAxPage() {
       <PageHeader eyebrow="기획의도" title="현장이 돈을 버는지, 지금 바로 알 수 있게" desc="(주)태강지엘텍 맞춤 AX 기획의도 — 미팅 전 가설과 시연 시나리오를 바탕으로 작성했으며, 실제 현장 수·매출·실적은 미팅에서 확인할 내용입니다." />
 
       <Card className="overflow-hidden">
-        <div className="grid @min-[760px]:grid-cols-3">
+        <div className="grid grid-cols-1 @min-[760px]:grid-cols-3">
           {(["logistics", "office", "civic"] as const).map((k, i) => (
             <div key={k} className="relative">
               <Facade kind={k} className="h-40" label={i === 0} />
@@ -82,7 +82,7 @@ export default function WhyAxPage() {
       </Section>
 
       <Section no="04" title="창호·커튼월 공사에서 특히 중요한 이유" company={<p>유리·프레임은 선발주·제작 기간이 길고, 원청·건축주 요청으로 사양(로이복층 → 삼중유리 등)이 바뀌면 자재비와 추가 인력이 함께 늘어납니다. 구두 지시만 받고 시공한 변경분을 서면 근거와 함께 ‘변경공사’로 정리하지 않으면 그대로 현장 이익에서 빠집니다.</p>}>
-        <div className="grid gap-2 @min-[600px]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 @min-[600px]:grid-cols-3">
           {[
             ["긴 공기", "착공~준공 사이 원가가 계속 바뀜"],
             ["설계변경", "추가 원가 발생 → 청구 근거 필요"],
@@ -110,7 +110,7 @@ export default function WhyAxPage() {
       </Section>
 
       <Section no="06" title="반복되는 문제 — 돈·시간·매출이 새는 곳">
-        <div className="grid gap-2 @min-[760px]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 @min-[760px]:grid-cols-3">
           {[
             ["돈이 새는 곳", "원가 초과를 늦게 인지 / 설계변경 추가원가 미청구 / 미수금 장기화", "err"],
             ["시간이 새는 곳", "같은 내용 재입력 / 전화로 현황 확인 / 월말 손익 수작업 집계", "warn"],
@@ -154,7 +154,7 @@ export default function WhyAxPage() {
       </Section>
 
       <Section no="08" title="업무효율보다 중요한 것 — 이익을 지키는 구조 (시연 시나리오)" company={<p>시연의 A현장(가상)에서 4,000만 원 추가원가가 생기면 이익률은 15%에서 11%로 떨어집니다. 그 원인이 발주처 요청 설계변경이라면, 빨리 알고 근거를 남길수록 변경공사로 청구를 검토할 수 있습니다. 승인 전 금액은 이익에 넣지 않고 따로 보여줍니다.</p>}>
-        <div className="grid gap-2 @min-[760px]:grid-cols-4">
+        <div className="grid grid-cols-1 gap-2 @min-[760px]:grid-cols-4">
           {[
             ["계약", "10억"],
             ["예상 총원가 8.5억 → 8.9억", "+4,000만"],
@@ -240,7 +240,7 @@ export default function WhyAxPage() {
       </Section>
 
       <Section no="13" title="실증 전 / 후를 구분합니다">
-        <div className="grid gap-2 @min-[760px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 @min-[760px]:grid-cols-2">
           <div className="rounded-xl border border-line bg-surface-2 px-4 py-3">
             <Badge tone="demo">지금 · DEMO</Badge>
             <p className="mt-1.5">가상 현장 3곳으로 흐름과 계산 구조를 보여주는 단계. 성과 수치 없음.</p>
@@ -257,7 +257,7 @@ export default function WhyAxPage() {
       </Section>
 
       <Section no="15" title="향후 확장 (NEXT · 현재 미구현)">
-        <div className="grid gap-2 @min-[600px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 @min-[600px]:grid-cols-2">
           {[
             [<Building2 key="b" size={16} />, "다현장 통합 관리", "현장 수가 늘어도 같은 기준으로 손익 비교"],
             [<Handshake key="h" size={16} />, "건축주 기성 확인 요청", "직발주 현장의 기성 내역·사진 공유"],

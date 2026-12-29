@@ -86,7 +86,7 @@ export default function PartnerPage() {
               <div className="flex flex-col items-center gap-2" data-testid="partner-nosite-actions">
                 {db.settings?.publicPhone && (
                   <a href={`tel:${db.settings.publicPhone.replace(/[^\d+]/g, "")}`} className="press inline-flex min-h-12 items-center rounded-full bg-cta px-5 text-[1rem] font-bold text-cta-text">
-                    태강지엘텍에 전화 {db.settings.publicPhone}
+                    태강지엘텍에 전화&nbsp;<span className="num whitespace-nowrap">{db.settings.publicPhone}</span>
                   </a>
                 )}
                 {IS_LIVE && (
@@ -228,7 +228,7 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
           </div>
         )}
 
-        <section id="status" className="grid gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+        <section id="status" className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
           <Card className="overflow-hidden">
             <Facade kind={site.illustration} className="h-52 sm:h-64" />
             <div className="p-5">
@@ -278,7 +278,7 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
 
         <SiteUpdates db={db} siteId={site.id} preview={preview} />
 
-        <div className="grid gap-5 lg:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <RequestForm siteId={site.id} disabled={preview} draft={draft} warrantyState={warrantyStatus(site, todayIso()).state} />
           {/* min-w-0: 긴 버튼이 칸을 밀어 화면이 옆으로 밀리던 문제 (D-70 점검 반영) */}
           <div className="min-w-0 space-y-5">
@@ -420,7 +420,7 @@ function RequestForm({ siteId, disabled, draft, warrantyState }: { siteId: strin
             <input id="p-title" className={inputCls} value={title} onChange={(e) => setTitle(e.target.value)} maxLength={80} disabled={disabled} placeholder={ph.title} />
           </Field>
           {goods && (
-            <div className="grid gap-3 sm:grid-cols-[1fr_10rem]">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-[1fr_10rem]">
               <Field label="품목·사양" htmlFor="p-item" required error={errors.item}>
                 <input id="p-item" className={inputCls} value={item} onChange={(e) => setItem(e.target.value)} maxLength={60} disabled={disabled} placeholder="예) 24mm 로이 복층유리" data-testid="p-item" />
               </Field>
@@ -673,7 +673,7 @@ function MyRequests({ db, requests, preview, onRedo }: { db: DemoDB; requests: P
                       </Button>
                     )}
                     {r.type === "defect" && (
-                      <Button variant="soft" icon={<RotateCcw size={16} />} onClick={() => onRedo(r)} className="h-auto min-h-11 whitespace-normal py-2 text-left" data-testid="partner-redo">
+                      <Button variant="soft" icon={<RotateCcw size={16} />} onClick={() => onRedo(r)} className="h-auto min-h-11 whitespace-normal! py-2 text-left" data-testid="partner-redo">
                         {r.confirmedAt ? "같은 곳에 또 문제가 생겼어요" : "아직 문제가 있어요"}
                       </Button>
                     )}
@@ -696,7 +696,7 @@ function FutureCards() {
   const [open, setOpen] = useState<(typeof FUTURE)[number] | null>(null);
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {FUTURE.map((f) => (
           <button key={f.title} type="button" onClick={() => setOpen(f)} className="lift rounded-2xl border border-dashed border-line-strong bg-surface p-4 text-left" data-testid="future-card">
             <Badge tone="neutral">NEXT</Badge>
@@ -724,7 +724,7 @@ function SiteUpdates({ db, siteId, preview }: { db: NonNullable<ReturnType<typeo
   const feed = (db.partnerFeed?.[siteId] ?? partnerProgressFeed(db, siteId, todayIso())).filter((f) => f.date >= since);
   const big = photos.find((p) => p.id === open);
   return (
-    <section id="photos" className="grid scroll-mt-4 gap-5 lg:scroll-mt-40 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
+    <section id="photos" className="grid grid-cols-1 scroll-mt-4 gap-5 lg:scroll-mt-40 lg:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)]">
       <Card data-testid="partner-photos">
         <CardHeader title="공정 사진" sub={photos.length ? `태강지엘텍이 공개한 사진 ${photos.length}장 · 누르면 크게 보입니다` : "아직 공개된 사진이 없습니다"} />
         {photos.length === 0 ? (

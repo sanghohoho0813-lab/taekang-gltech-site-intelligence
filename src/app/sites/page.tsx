@@ -34,7 +34,7 @@ export default function SitesPage() {
       {IS_LIVE && sites.length === 0 && <EmptyState title={role === "field" ? "담당 현장이 아직 없습니다" : "등록된 현장이 없습니다"} desc={role === "field" ? "본사에 현장 담당 지정을 요청하세요." : "운영 관리에서 첫 현장을 등록하세요."} />}
       {/* 휴대폰: 그림을 작게 옆으로 — 한 화면에 현장 한 곳만 보이던 것을 3~4곳 (D-104). 그림 표시는 목록 위 한 줄로 */}
       {slim && sites.length > 0 && <p className="-mt-2 text-[0.75rem] text-ink-3 @min-[760px]:hidden" data-testid="sites-illust-note">카드의 그림은 일러스트입니다 · 실제 현장 사진 아님</p>}
-      <div className={cx("grid @min-[760px]:grid-cols-2 @min-[760px]:gap-4 @min-[1080px]:grid-cols-3", slim ? "gap-2.5" : "gap-4")}>
+      <div className={cx("grid grid-cols-1 @min-[760px]:grid-cols-2 @min-[760px]:gap-4 @min-[1080px]:grid-cols-3", slim ? "gap-2.5" : "gap-4")}>
         {sites.map((s) => {
           const f = fin[s.id];
           const pill = <HealthPill health={siteHealth(signals, s.id)} />;
@@ -54,8 +54,8 @@ export default function SitesPage() {
                   </div>
                   <p className="truncate text-[0.78rem] text-ink-3">
                     <span className="@min-[760px]:hidden">{s.workType} · </span>
-                    {s.region}
-                    <span className="hidden @min-[760px]:inline"> · {fmtDate(s.startDate)} ~ {fmtDate(s.endDate)}</span> · 담당 {userLabel(db, s.fieldUserId)}
+                    {s.region || <span className="@min-[760px]:hidden">{fmtDate(s.endDate)} 준공 예정</span>}
+                    <span className="hidden @min-[760px]:inline">{s.region ? " · " : ""}{fmtDate(s.startDate)} ~ {fmtDate(s.endDate)}</span> · 담당 {userLabel(db, s.fieldUserId)}
                   </p>
                   <div className="flex items-center gap-2">
                     <ProgressBar value={s.progressPct} label={`${s.shortName} 공정률`} />
@@ -63,7 +63,7 @@ export default function SitesPage() {
                   </div>
                   {canSeeMoney && (
                     <>
-                      <p className="truncate text-[0.78rem] text-ink-3 @min-[760px]:hidden" data-testid={`site-card-money-${s.id}`}>
+                      <p className="text-[0.78rem] text-ink-3 @min-[760px]:hidden" data-testid={`site-card-money-${s.id}`}>
                         계약 <b className="num text-ink">{fmtEok(f.adjustedContract, { unit: false, digits: 1 })}</b> · 원가 <b className="num text-ink">{fmtEok(f.eac, { unit: false, digits: 1 })}</b> · 이익률 <b className="num text-ink">{fmtPct(f.marginPct)}</b>
                       </p>
                       <dl className="hidden grid-cols-3 gap-2 border-t border-line pt-2.5 text-center @min-[760px]:grid">
@@ -94,7 +94,7 @@ export default function SitesPage() {
                   {pill}
                 </div>
                 <p className="text-[1rem] font-bold leading-snug text-ink">{s.name}</p>
-                <p className="text-[0.78rem] text-ink-3">{s.region} · {fmtDate(s.startDate)} ~ {fmtDate(s.endDate)} · 담당 {userLabel(db, s.fieldUserId)}</p>
+                <p className="text-[0.78rem] text-ink-3">{s.region ? `${s.region} · ` : ""}{fmtDate(s.startDate)} ~ {fmtDate(s.endDate)} · 담당 {userLabel(db, s.fieldUserId)}</p>
                 <div className="flex items-center gap-2">
                   <ProgressBar value={s.progressPct} label={`${s.shortName} 공정률`} />
                   <b className="text-[0.8rem] num">{s.progressPct}%</b>

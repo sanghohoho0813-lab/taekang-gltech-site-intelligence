@@ -80,7 +80,7 @@ export function FieldHome() {
         ))}
       </div>
 
-      <div className="grid gap-5 @min-[1000px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 @min-[1000px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
         <Card>
           <CardHeader title="현장 보고 작성" sub={site ? `${site.name}` : undefined} />
           <div className="px-5 pb-5">{site && <FieldReportForm key={site.id} fixedSiteId={site.id} />}</div>

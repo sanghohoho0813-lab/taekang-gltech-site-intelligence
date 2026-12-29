@@ -122,7 +122,7 @@ export default function SignupPage() {
         </Notice>
       )}
       <form onSubmit={submit} className="mt-1 space-y-5" noValidate data-testid="signup-form">
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <BigLabel htmlFor="su-name">이름</BigLabel>
             <input id="su-name" autoComplete="name" className={bigInputCls} value={f.name} onChange={set("name")} maxLength={40} aria-invalid={!!errors.name} />
@@ -141,7 +141,7 @@ export default function SignupPage() {
           {errors.email && <FieldError text={errors.email} />}
           <p className="mt-1 text-[0.95rem] text-ink-3">이메일이 없거나 모르면 본사에 전화하세요 — 본사가 계정을 만들어 드립니다.</p>
         </div>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <BigLabel htmlFor="su-pw">비밀번호</BigLabel>
             <PasswordInput id="su-pw" value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="new-password" show={show} onToggle={() => setShow((v) => !v)} />
@@ -167,7 +167,7 @@ export default function SignupPage() {
           </div>
           {errors.kind && <FieldError text={errors.kind} />}
         </fieldset>
-        <div className="grid gap-5 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
           <div>
             <BigLabel htmlFor="su-title">소속·직함 (선택)</BigLabel>
             <input id="su-title" className={bigInputCls} value={f.title} onChange={set("title")} maxLength={40} placeholder="예: 현장소장 / OO건설 공무" />

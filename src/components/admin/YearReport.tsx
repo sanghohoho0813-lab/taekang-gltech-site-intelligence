@@ -120,7 +120,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
           <Tile label="입금" value={man(t.received)} sub={versus(t.received, r.prev?.received, year)} testId="year-received" />
           <Tile label="원가" value={man(t.cost)} sub={versus(t.cost, r.prev?.cost, year)} testId="year-cost" />
           <Tile label={`${endLabel} 미수`} value={man(t.outstandingAtEnd)} sub={t.retentionAtEnd ? `그중 유보금 ${man(t.retentionAtEnd)}` : undefined} testId="year-outstanding" />
-          <Tile label="예상이익 변화" value={signed(t.profitNet)} valueCls={tone(t.profitNet)} sub={`${endLabel} 예상이익 합 ${man(r.sites.reduce((a, s) => a + s.profitAtEnd, 0))}`} testId="year-profit" />
+          <Tile label="예상이익 변화" value={zero(t.profitNet) ? "없음" : signed(t.profitNet)} valueCls={tone(t.profitNet)} sub={`${endLabel} 예상이익 합 ${man(r.sites.reduce((a, s) => a + s.profitAtEnd, 0))}`} testId="year-profit" />
           <Tile label="승인된 변경공사" value={man(t.changeApproved)} sub={r.changeOrders.approved.n ? `${r.changeOrders.approved.n}건` : undefined} testId="year-change" />
         </div>
       </Card>
@@ -210,7 +210,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
         )}
       </Card>
 
-      <div className="grid gap-5 @min-[900px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
         {/* 4. 원가·노무 */}
         <Card className="print-card" data-testid="year-cost-mix">
           <CardHeader title="4. 원가가 들어간 곳" sub="공무 확인이 끝난 원가" />
@@ -222,7 +222,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
                   <span className="block h-full rounded-r bg-chart-2" style={{ width: `${t.cost > 0 ? Math.max(0, (c.amount / t.cost) * 100) : 0}%` }} />
                 </span>
                 <span className="num whitespace-nowrap text-right">
-                  {man(c.amount)} <span className="inline-block w-9 text-ink-3">{t.cost > 0 ? fmtPct((c.amount / t.cost) * 100, 0) : ""}</span>
+                  {man(c.amount)} <span className="block text-[0.76rem] text-ink-3 @min-[520px]:inline-block @min-[520px]:w-9 @min-[520px]:text-[0.86rem]">{t.cost > 0 ? fmtPct((c.amount / t.cost) * 100, 0) : ""}</span>
                 </span>
               </li>
             ))}

@@ -82,7 +82,7 @@ export default function FinancePage() {
             const aging = receivableAging(db, s.id);
             const longOver = aging.filter((a) => a.ageDays > db.thresholds.receivableDays).reduce((x, a) => x + a.unpaid, 0);
             const kv = (k: string, v: React.ReactNode, strong?: boolean) => (
-              <div className="flex items-baseline justify-between gap-2">
+              <div className="flex flex-wrap items-baseline justify-between gap-x-2">
                 <dt className="text-[0.78rem] text-ink-3">{k}</dt>
                 <dd className={cx("num text-[0.88rem]", strong && "font-bold")}>{v}</dd>
               </div>
@@ -162,7 +162,7 @@ export default function FinancePage() {
       {/* 변경공사 청구·회수 (D-84) — 청구 안 한 추가 원가 · 진행 중(며칠째·다음 확인할 날·기록) · 결정됨(사유·회수율) */}
       <ChangeOrderBoard db={db} />
 
-      <div className="grid gap-5 @min-[900px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
         <BillingHistory db={db} />
         <PaymentHistory db={db} />
       </div>

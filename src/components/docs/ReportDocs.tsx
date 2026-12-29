@@ -180,7 +180,7 @@ export function MonthlyDocView({
 
       <Section title="3. 요청·하자보수 처리" sub={requests ? `${c.defects ? `하자보수 ${c.defects}건 · 보수 회신 ${c.repaired}건 · 확인 ${c.confirmed}건 · ` : ""}처리 상태는 작성일 기준` : "건수 · 처리 상태는 작성일 기준"}>
         {requests ?? (
-          <dl className="grid gap-x-6 sm:grid-cols-2 print:grid-cols-2" data-testid="report-request-counts">
+          <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2 print:grid-cols-2" data-testid="report-request-counts">
             <Row k={`${mName} 접수`} v={`${c.received}건`} />
             <Row k={`${mName} 회신`} v={`${c.answered}건`} />
             <Row k="진행 중" v={`${c.open}건`} />
@@ -277,7 +277,7 @@ export function CompletionDocView({
       </section>
 
       <Section title="1. 공사 개요">
-        <dl className="grid gap-x-6 sm:grid-cols-2" data-testid="completion-overview">
+        <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2" data-testid="completion-overview">
           <Row k="현장명" v={doc.siteName} />
           <Row k="발주처" v={doc.clientName} />
           <Row k="공종" v={doc.workType} />
@@ -401,7 +401,7 @@ export function CompletionDocView({
             준공일 뒤 접수된 하자 {internal.defectsAfter}건은 하자보증 기간 요청이라 넣지 않았습니다 (하자보수 화면에서 관리).
           </p>
         )}
-        <dl className="grid gap-x-6 sm:grid-cols-2" data-testid="completion-defects">
+        <dl className="grid grid-cols-1 gap-x-6 sm:grid-cols-2" data-testid="completion-defects">
           <Row k="하자보수 요청" v={d.total ? `${d.total}건` : "없음"} />
           <Row k="처리 완료" v={d.total ? `${d.total - d.open}건 (발주처 확인 ${d.confirmed}건)` : "—"} />
           <Row k="진행 중" v={`${d.open}건`} />
@@ -411,7 +411,7 @@ export function CompletionDocView({
       </Section>
 
       {/* 제출·확인 서명란 (원청 제출 문서) */}
-      <section className="mt-6 grid gap-3 [break-inside:avoid] sm:grid-cols-2 print:grid-cols-2" aria-label="제출·확인" data-testid="completion-sign">
+      <section className="mt-6 grid grid-cols-1 gap-3 [break-inside:avoid] sm:grid-cols-2 print:grid-cols-2" aria-label="제출·확인" data-testid="completion-sign">
         <div className="rounded-xl border border-line px-4 py-3 text-[0.84rem]">
           <p className="text-[0.76rem] font-bold text-ink-3">제출</p>
           <p className="mt-1 font-bold">{doc.company}</p>

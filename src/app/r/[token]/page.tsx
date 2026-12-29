@@ -379,7 +379,7 @@ function IntakeForm({ token, view }: { token: string; view: IntakeFormView }) {
           <p className="mt-1.5 text-[0.82rem] leading-relaxed text-ink-2" role="status" data-testid="intake-saved">
             {copied === "ok" ? "주소를 복사했습니다. 메모나 대화방에 붙여 넣어 보관하세요." : copied === "manual" ? "주소를 골라 두었습니다. 길게 눌러 ‘복사’를 눌러 주세요." : done.saved ? "이 기기에 저장해 두었습니다. 다음에 같은 QR·주소로 들어오면 맨 위에 보입니다." : "이 기기에는 저장하지 못했습니다. 아래 버튼으로 주소를 따로 보관해 주세요."}
           </p>
-          <div className="mt-3 grid gap-2 min-[26rem]:grid-cols-2">
+          <div className="mt-3 grid grid-cols-1 gap-2 min-[26rem]:grid-cols-2">
             <Link href={`/r/s/${done.key}`} className="press inline-flex h-12 items-center justify-center gap-2 rounded-full bg-cta px-5 text-[1rem] font-bold text-cta-text shadow-card min-[26rem]:col-span-2" data-testid="intake-status-open">
               진행 보기 <ChevronRight size={18} aria-hidden />
             </Link>

@@ -157,6 +157,8 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.locator("#sf-client").fill("○○건설(주) · 원청");
     await page.locator("#sf-start").fill("2026-11-01");
     await page.locator("#sf-end").fill("2027-05-31");
+    // 착공일이 지난 현장이면 지금 공정률을 묻는다 (D-108) — 비우고 등록하면 ‘늦음’이 아니라 ‘공정률 기록 없음’으로
+    await expect(page.getByTestId("sf-progress")).toContainText("착공일이 지난 현장입니다");
     await page.locator("#sf-field").selectOption({ label: "박현장" });
     await page.locator("#sf-contract").fill("800000000");
     for (const [c, v] of [["material", "360000000"], ["labor", "160000000"], ["subcontract", "100000000"], ["equipment", "30000000"], ["overhead", "30000000"]]) await page.locator(`#sf-b-${c}`).fill(v);
@@ -164,6 +166,15 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.getByTestId("site-save").click();
     await expect(page.getByTestId("admin-site-row")).toHaveCount(1);
     siteId = await page.evaluate(async () => (await (await fetch("/api/state")).json()).db.sites[0].id);
+    await page.goto("/schedule");
+    const sched = page.locator(`[data-testid="sched-site"][data-site="${siteId}"]`);
+    await expect(sched).toHaveAttribute("data-status", "no_progress");
+    await expect(sched).toContainText("공정률 기록 없음");
+    await expect(sched).not.toContainText("늦음");
+    await sched.getByTestId("sched-set-progress").click();
+    await expect(page.locator("#pg-all")).toBeVisible();
+    await page.getByRole("button", { name: "취소" }).click();
+    await modalSettled(page);
     // 발주처 계정에 현장을 정하기 전: 발주처 포털은 이 현장 기준 미리보기 (D-93)
     await page.goto("/partner");
     await expect(page.getByTestId("partner-virtual-note")).toBeVisible();

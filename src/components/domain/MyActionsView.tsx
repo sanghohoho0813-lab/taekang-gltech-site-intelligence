@@ -62,7 +62,7 @@ function ManagerActionsView() {
           <EmptyState icon={<ListChecks size={30} />} title={status === "open" ? "처리할 조치가 없습니다." : "완료된 조치가 없습니다."} desc="본사에서 위험 조치를 배정하면 이곳에 즉시 표시됩니다." />
         </div>
       ) : (
-        <div className="grid gap-4 @min-[900px]:grid-cols-2" data-testid="my-actions-list">
+        <div className="grid grid-cols-1 gap-4 @min-[900px]:grid-cols-2" data-testid="my-actions-list">
           <h2 className="sr-only">{status === "open" ? "처리할 조치 목록" : "완료된 조치 목록"}</h2>
           {list.map((a) => (
             <ActionCard key={a.id} db={db} action={a} />

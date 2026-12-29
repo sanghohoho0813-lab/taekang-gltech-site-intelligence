@@ -40,7 +40,7 @@ export function SettingsAdmin({ db }: { db: DemoDB }) {
       <div className="space-y-5 px-5 pb-5">
         <fieldset>
           <legend className="mb-2 text-[0.9rem] font-bold">현장 입력 원가 반영 방식</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {(
               [
                 ["immediate", "저장 즉시 반영", "현장소장이 저장하면 대표 손익이 바로 바뀝니다. 빠르지만 오입력도 바로 보입니다."],
@@ -55,7 +55,7 @@ export function SettingsAdmin({ db }: { db: DemoDB }) {
             ))}
           </div>
         </fieldset>
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <MoneyField id="set-rate" label="노무 공수 기본 일당 (원)" value={rate} onChange={setRate} error={errors.laborDayRate} hint="현장 보고에서 ‘공수로 입력’할 때 기본값 (현장에서 바꿀 수 있음)" />
           <Field label="회사명" htmlFor="set-name" error={errors.companyName}>
             <input id="set-name" className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />

@@ -294,7 +294,7 @@ function DataSection() {
   return (
     <div data-testid="data-section">
       <p className="px-5 pb-3 text-[0.82rem] text-ink-3">{IS_LIVE ? "기존 엑셀 원가를 CSV로 한 번에 넣거나, 입력된 원가를 CSV로 받습니다" : "시연 자료(가상)로 확인하고, 실제 운영에서는 같은 방식으로 회사 서버에 저장됩니다"}</p>
-      <div className="grid gap-5 px-5 pb-5 @min-[1000px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 px-5 pb-5 @min-[1000px]:grid-cols-2">
         <div className="space-y-3">
           <p className="text-[0.9rem] font-bold">원가 CSV 가져오기</p>
           <div className="flex flex-wrap gap-2">
@@ -377,7 +377,7 @@ function DataSection() {
           )}
           <details className="rounded-xl border border-line bg-surface-2 px-3 py-2 text-[0.8rem]">
             <summary className="cursor-pointer font-bold">필드 구조 보기</summary>
-            <table className="mt-2 w-full text-[0.76rem]">
+            <table className="mt-2 w-full text-[0.76rem] [overflow-wrap:anywhere]">
               <tbody>
                 {CSV_FIELD_GUIDE.map((f) => (
                   <tr key={f.name} className="border-t border-line align-top">

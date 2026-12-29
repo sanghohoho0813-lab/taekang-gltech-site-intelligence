@@ -442,7 +442,7 @@ function ApproveModal({ db, me, member, onClose, onDone }: { db: DemoDB; me: Me;
         </Field>
         <fieldset>
           <legend className="mb-1.5 text-[0.88rem] font-semibold">역할</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {roles.map((r) => (
               <label key={r} className={cx("press cursor-pointer rounded-xl border px-3 py-2.5 text-[0.84rem]", role === r ? "border-active bg-active-soft" : "border-line hover:bg-surface-2")}>
                 <input type="radio" name="ap-role" className="sr-only" checked={role === r} onChange={() => (setRole(r), setSites([]))} data-testid={`ap-role-${r}`} />
@@ -563,7 +563,7 @@ function MemberModal({ db, me, member, onClose, onSaved }: { db: DemoDB; me: Me;
       }
     >
       <div className="space-y-4">
-        <div className="grid gap-3 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="이름" htmlFor="mf-name" required error={errors.name}>
             <input id="mf-name" className={inputCls} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
           </Field>
@@ -577,7 +577,7 @@ function MemberModal({ db, me, member, onClose, onSaved }: { db: DemoDB; me: Me;
         {member && !me.approver && <p className="-mt-2 text-[0.78rem] text-ink-3">이메일(로그인 아이디)·역할은 가입 승인 담당만 바꿀 수 있습니다.</p>}
         <fieldset>
           <legend className="mb-1.5 text-[0.88rem] font-semibold">역할</legend>
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             {roles.map((r) => (
               <label key={r} className={cx("press cursor-pointer rounded-xl border px-3 py-2.5 text-[0.84rem]", f.role === r ? "border-active bg-active-soft" : "border-line hover:bg-surface-2")}>
                 <input type="radio" name="mf-role" className="sr-only" checked={f.role === r} disabled={!!member && !me.approver} onChange={() => setF({ ...f, role: r })} data-testid={`mf-role-${r}`} />

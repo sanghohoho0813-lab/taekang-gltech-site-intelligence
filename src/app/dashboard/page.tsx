@@ -124,7 +124,7 @@ function CeoDashboardBody({
       {/* 할 일이 먼저 (D-105) — 휴대폰에서 두 화면 아래에 있던 것을 맨 위로 */}
       <PendingBoard items={pending} />
 
-      <div className="stagger grid gap-3 @min-[1080px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.6fr)]" data-tour="kpi-strip" data-testid="kpi-strip">
+      <div className="stagger grid grid-cols-1 gap-3 @min-[1080px]:grid-cols-[minmax(0,1.15fr)_minmax(0,1.6fr)]" data-tour="kpi-strip" data-testid="kpi-strip">
         <ProfitHero
           profit={total.expectedProfit}
           marginPct={total.marginPct}
@@ -138,6 +138,7 @@ function CeoDashboardBody({
           <StatCard
             label="총 계약 규모"
             value={<CountUp value={total.adjustedContract} format={(v) => fmtEok(v)} />}
+            fit={fmtEok(total.adjustedContract)}
             sub={total.pendingChangeAmount > 0 ? `승인 변경 포함 · 대기 변경공사 ${fmtEok(total.pendingChangeAmount)} 미반영` : "승인 변경 포함 · 부가세 별도"}
             icon={<CircleDollarSign size={20} />}
             group="growth"
@@ -146,6 +147,7 @@ function CeoDashboardBody({
           <StatCard
             label="미수금"
             value={<CountUp value={total.outstanding} format={(v) => fmtEok(v)} />}
+            fit={fmtEok(total.outstanding)}
             sub={`확정 기성 − 수금 · ${longReceivable ? `장기 미수 ${longReceivable}개 현장` : "장기 미수 없음"}`}
             icon={<Receipt size={20} />}
             group="growth"
@@ -283,7 +285,7 @@ function CeoDashboardBody({
       {/* 실제 노무비 (D-99) — 노무비 명세서를 올린 회사에만 보인다 */}
       <PayrollDashCard db={db} />
 
-      <div className="grid items-start gap-5 @min-[900px]:grid-cols-2">
+      <div className="grid grid-cols-1 items-start gap-5 @min-[900px]:grid-cols-2">
         <Card>
           <CardHeader
             title="위험 알림"
@@ -376,7 +378,7 @@ function CeoDashboardBody({
 
       {/* 위 표·카드와 같은 숫자의 그림 — 겹쳐 보이던 것을 접었다. 열어 두면 이 기기가 기억한다 (D-105) */}
       <Fold id="charts" title="그래프로 보기" hint="현장별 이익률(계획·현재) · 기성·수금" icon={<ChartNoAxesColumn size={20} />} remember>
-        <div className="grid gap-5 @min-[760px]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 @min-[760px]:grid-cols-2">
           <Card>
             <CardHeader title="현장별 예상이익률" sub="계획(계약 시 실행예산 기준) vs 현재" />
             <div className="px-5 pb-5">
@@ -460,7 +462,7 @@ function GettingStarted({ db, role }: { db: NonNullable<ReturnType<typeof useDb>
   return (
     <Card data-testid="getting-started">
       <CardHeader title="시작하기 — 이 순서로 해 주세요" sub="실제 현장 1곳으로 먼저 시작하는 것을 권장합니다 · 끝난 단계는 초록색으로 바뀌고, 다 끝나면 이 안내는 사라집니다" />
-      <ol className="grid gap-3 px-5 pb-5 @min-[700px]:grid-cols-2 @min-[1100px]:grid-cols-5">
+      <ol className="grid grid-cols-1 gap-3 px-5 pb-5 @min-[700px]:grid-cols-2 @min-[1100px]:grid-cols-5">
         {steps.map((x) => (
           <li key={x.n} className={cx("flex flex-col rounded-2xl border p-4", x.done ? "border-ok/30 bg-ok-bg" : "border-line bg-surface-2")} data-testid={`start-${x.key}`} data-done={x.done ? "1" : "0"}>
             <p className="text-[0.75rem] font-bold text-theme-ink">{x.done ? "완료" : "wait" in x && x.wait ? "확인 중…" : "failed" in x && x.failed ? "확인하지 못함" : `${x.n}단계`}</p>

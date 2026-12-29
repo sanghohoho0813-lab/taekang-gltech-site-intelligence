@@ -140,7 +140,7 @@ export function GuideVideoBoard() {
           </Link>
         }
       />
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_23rem] lg:grid-rows-[auto_auto_auto_auto_1fr]">
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1fr)_23rem] lg:grid-rows-[auto_auto_auto_auto_1fr]">
         {/* 영상 — 휴대폰 세로에서는 위에 붙어 있고 목차가 그 아래로 넘어간다 */}
         <div ref={playerRef} className="sticky top-[calc(var(--demo-bar-h)+3.6rem)] z-20 -mx-4 bg-canvas px-4 pb-2 pt-1 @min-[760px]:-mx-7 @min-[760px]:px-7 lg:static lg:z-auto lg:col-start-1 lg:mx-0 lg:bg-transparent lg:p-0" data-testid="guide-video-player">
           <div className="relative overflow-hidden rounded-2xl bg-black shadow-card aspect-video">
@@ -251,7 +251,7 @@ export function GuideVideoBoard() {
           </h2>
           {ready ? (
             <>
-              <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
                 {(["original", "phone"] as const).map((k) => {
                   const f: GuideVideoFile | null = files[k];
                   const meta = GUIDE_VIDEO[k];

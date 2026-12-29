@@ -109,7 +109,7 @@ export default function SiteDetailPage() {
         <span className="num shrink-0 rounded-full bg-active-soft px-3 py-1 text-[0.85rem] font-bold text-theme-ink">공정률 {site.progressPct}%</span>
       </div>
       {/* 헤더: 모바일은 참고 시안의 '현장 상세' 구성 */}
-      <div className="grid gap-5 @min-[1000px]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)]">
+      <div className="grid grid-cols-1 gap-5 @min-[1000px]:grid-cols-[minmax(0,0.9fr)_minmax(0,1.6fr)]">
         <Card className="order-2 overflow-hidden @min-[1000px]:order-1">
           <div className="relative">
             <Facade kind={site.illustration} className="h-44 @min-[520px]:h-52" />
@@ -166,7 +166,7 @@ export default function SiteDetailPage() {
               </Link>
             }
           />
-          <ul className="grid gap-2 px-5 pb-4 @min-[900px]:grid-cols-2">
+          <ul className="grid grid-cols-1 gap-2 px-5 pb-4 @min-[900px]:grid-cols-2">
             {siteSignals.map((s) => {
               const action = db.actions.find((a) => a.signalKey === s.key && a.status !== "dismissed");
               return (
@@ -384,7 +384,7 @@ function OverviewTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: 
   // 본사가 손댈 하자가 있으면 하자보수 칸을 맨 위로 (탭 맨 아래에 있어 안 보이던 문제 · 점검 11차)
   const defectFirst = canSeeMoney && defectStats(defectRows(db, todayIso()).filter((r) => r.req.siteId === site.id)).hqTodo > 0;
   return (
-    <div className="grid gap-5 @min-[900px]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
       {defectFirst && <DefectSummary db={db} site={site} />}
       <Card>
         <CardHeader title="주요 공정" sub={`전체 공정률 ${site.progressPct}%`} />
@@ -552,7 +552,7 @@ function ProgressTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: 
       <CardHeader subFull title="공정 진행" sub={canSeeMoney ? `물리적 공정률 ${site.progressPct}% · 원가 진척률 ${fmtPct(f.costProgressPct)} (차이 ${fmtPp(f.costProgressPct - site.progressPct)})` : `공정률 ${site.progressPct}%`} />
       <ul className="divide-y divide-line px-5 pb-3">
         {site.stages.map((st) => (
-          <li key={st.id} className="grid gap-1 py-3 @min-[560px]:grid-cols-[1fr_14rem] @min-[560px]:items-center">
+          <li key={st.id} className="grid grid-cols-1 gap-1 py-3 @min-[560px]:grid-cols-[1fr_14rem] @min-[560px]:items-center">
             <div>
               <p className="text-[0.9rem] font-semibold">{st.name}</p>
               <p className="text-[0.75rem] text-ink-3 num">{fmtDate(st.startDate)} ~ {fmtDate(st.endDate)}</p>
@@ -635,7 +635,7 @@ function ContractTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancial
   const cos = db.changeOrders.filter((c) => c.siteId === site.id).sort((a, b) => Number(b.status === "review" || b.status === "submitted") - Number(a.status === "review" || a.status === "submitted") || (b.decidedAt ?? b.requestedAt).localeCompare(a.decidedAt ?? a.requestedAt));
   const unclaimed = coBoard(db, today, site.id).unclaimed;
   return (
-    <div className="grid gap-5 @min-[900px]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
       <Card>
         <CardHeader title="계약" sub="공급가액 · 부가세 별도" />
         <dl className="px-5 pb-4">
@@ -693,7 +693,7 @@ function BillingTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancials
   const olderBills = useOlder(bills, { keep: (b) => aging.some((x) => x.billingId === b.id), testId: "site-billing-older" });
   const olderPays = useOlder(pays, { testId: "site-payment-older" });
   return (
-    <div className="grid gap-5 @min-[900px]:grid-cols-2">
+    <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
       <Card>
         <CardHeader title="기성청구 (확정)" sub={`누계 ${fmtEok(f.billed)} · 청구액 ≠ 입금액`} />
         <ul className="divide-y divide-line px-5 pb-3">

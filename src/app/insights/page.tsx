@@ -64,7 +64,7 @@ function Insights() {
         <StatCard label="고객 요청 (미회신)" value={`${newReq.length}건`} sub={defectTodo ? `견적·주문·일정 · 하자보수 본사 할 일 ${defectTodo}건은 따로` : "견적·주문·일정 등 · 발주처 포털에서 접수"} icon={<Inbox size={21} />} group="growth" href="#requests" />
       </div>
 
-      <div className="grid gap-5 @min-[1080px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
+      <div className="grid grid-cols-1 gap-5 @min-[1080px]:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]">
         <Card data-tour="signal-board" data-testid="signal-board">
           <CardHeader title="위험 신호" sub="현장별 · 심각도순 — 근거와 기준을 함께 표시" right={<MethodChip />} />
           {bySite.length === 0 ? (
@@ -94,7 +94,7 @@ function Insights() {
           <Card>
             <CardHeader title="조치 보드" sub="상태를 바꾸면 담당자 모바일 화면에 즉시 반영" />
             <div className="space-y-3 px-4 pb-4" data-testid="action-board">
-              {open.length === 0 && done.length === 0 && <EmptyState title="아직 조치가 없습니다." desc="왼쪽 위험 신호에서 ‘조치 생성·배정’을 누르세요." />}
+              {open.length === 0 && done.length === 0 && <EmptyState title="아직 조치가 없습니다." desc="위험 신호에서 ‘조치 생성·배정’을 누르세요." />}
               {open.map((a) => (
                 <ActionCard key={a.id} db={db} action={a} compact />
               ))}

@@ -61,7 +61,7 @@ export function ProgressHistory({ db, site }: { db: DemoDB; site: Site }) {
       ) : (
         <ol className="divide-y divide-line px-5 pb-3" data-testid="progress-history-list">
           {shown.map((d) => (
-            <li key={d.date} className="grid gap-1 py-2.5 @min-[560px]:grid-cols-[8.5rem_1fr]" data-testid="progress-history-day" data-imported={d.imported ? "1" : "0"}>
+            <li key={d.date} className="grid grid-cols-1 gap-1 py-2.5 @min-[560px]:grid-cols-[8.5rem_1fr]" data-testid="progress-history-day" data-imported={d.imported ? "1" : "0"}>
               <div className="flex flex-wrap items-center gap-1.5 text-[0.8rem] font-semibold text-ink-2">
                 <span className="num">{fmtDate(d.date)}</span>
                 {d.imported && <Badge tone="neutral">{IMPORTED_LABEL}</Badge>}

@@ -97,6 +97,25 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+/** 글자 폭 어림 (글자 크기 = 1) — 숫자 0.62 · 한글 0.95 · 점·쉼표 0.3 · 빈칸 0.26 */
+const textEm = (s: string) => [...s].reduce((a, c) => a + (/[.,·]/.test(c) ? 0.3 : c === " " ? 0.26 : /[가-힣]/.test(c) ? 0.95 : 0.62), 0);
+
+/**
+ * 한 줄 숫자 — 칸보다 길면 글자를 줄여 칸 안에 넣는다 (D-108).
+ * 큰 글씨·작은 휴대폰에서 ‘231.72억 원’이 칸 밖으로 나가 화면이 옆으로 밀리던 문제. 칸이 넉넉하면 원래 크기 그대로.
+ */
+/** fit: 움직이는 숫자(CountUp)처럼 글이 아닌 값이면 끝났을 때의 글을 넘긴다 */
+export function FitNumber({ children, rem, fit = typeof children === "string" ? children : undefined }: { children: ReactNode; rem: number; fit?: string }) {
+  if (!fit) return <span style={{ fontSize: `${rem}rem` }}>{children}</span>;
+  return (
+    <span className="block min-w-0 [container-type:inline-size]">
+      <span className="block whitespace-nowrap" style={{ fontSize: `min(${rem}rem, ${Math.floor(960 / Math.max(1, textEm(fit))) / 10}cqi)` }}>
+        {children}
+      </span>
+    </span>
+  );
+}
+
 export function StatCard({
   label,
   value,
@@ -107,9 +126,12 @@ export function StatCard({
   testId,
   extra,
   className,
+  fit,
 }: {
   label: string;
   value: ReactNode;
+  /** 움직이는 숫자일 때 끝났을 때의 글 — 칸에 맞춰 글자를 줄이는 데 쓴다 */
+  fit?: string;
   sub?: ReactNode;
   icon: ReactNode;
   group?: "ops" | "growth" | "ax" | "admin";
@@ -128,7 +150,11 @@ export function StatCard({
         <p className="min-w-0 text-[0.8rem] font-semibold leading-snug text-ink-3 [word-break:keep-all]">{label}</p>
       </div>
       <div className="min-w-0">
-        <p className="whitespace-nowrap text-[1.55rem] font-extrabold leading-tight tracking-[-0.01em] text-ink num">{value}</p>
+        <p className="font-extrabold leading-tight tracking-[-0.01em] text-ink num">
+          <FitNumber rem={1.55} fit={fit}>
+            {value}
+          </FitNumber>
+        </p>
         {sub && <div className="mt-1 text-[0.76rem] leading-snug text-ink-3">{sub}</div>}
         {extra}
       </div>
@@ -191,7 +217,7 @@ export function MetricTile({ label, value, sub, tone, testId, compact }: { label
       data-testid={testId}
     >
       <p className="text-[0.8rem] font-semibold leading-snug text-ink-3">{label}</p>
-      {empty ? <p className="mt-1 text-[0.95rem] font-bold text-ink-3">아직 없음</p> : <p className={cx("num mt-0.5 font-extrabold leading-tight tracking-[-0.01em] text-ink", compact ? "text-[1.3rem]" : "text-[1.55rem]")}>{value}</p>}
+      {empty ? <p className="mt-1 text-[0.95rem] font-bold text-ink-3">아직 없음</p> : <p className="num mt-0.5 font-extrabold leading-tight tracking-[-0.01em] text-ink"><FitNumber rem={compact ? 1.3 : 1.55}>{value}</FitNumber></p>}
       {sub && <div className="mt-1 text-[0.76rem] leading-snug text-ink-3">{sub}</div>}
     </div>
   );

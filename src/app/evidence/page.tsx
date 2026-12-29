@@ -90,7 +90,7 @@ export default function EvidencePage() {
 
       <Card>
         <CardHeader title="돈과 연결된 성과 지표 3가지 · 기준값 상태" sub="실제 값이 없으면 목표를 지어내지 않습니다" />
-        <div className="grid gap-3 px-5 pb-5 @min-[900px]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-3 px-5 pb-5 @min-[900px]:grid-cols-3">
           {KPIS.map((k) => (
             <div key={k.type} className="rounded-2xl border border-line bg-surface-2 p-4">
               <Badge tone={k.type === "COST" ? "err" : k.type === "REVENUE" ? "ok" : "info"}>{k.type === "COST" ? "원가" : k.type === "REVENUE" ? "매출·청구" : "관리 효율"}</Badge>
@@ -115,7 +115,7 @@ export default function EvidencePage() {
         </div>
       </Card>
 
-      <div className="grid gap-5 @min-[1000px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-5 @min-[1000px]:grid-cols-2">
         <Card>
           <CardHeader title="12주 실증 계획 (안)" sub={IS_LIVE ? "실제 운영 12주 실증 계획" : "시범 운영을 시작하면 적용 — 지금은 시연판"} />
           <ol className="relative mx-5 mb-5 border-l-2 border-line pl-5">
@@ -166,7 +166,7 @@ function ProofItem({ p, site, approver, user, canConfirm, onConfirm }: { p: Proo
         <b className="text-ink-2">{site}</b> · {fmtDateTime(p.created_at)}
         {typeof p.response_minutes === "number" && <span>· 감지→완료 {p.response_minutes ? `${p.response_minutes}분` : "1분 미만"}{p.data_source === "LIVE" ? "" : " (시연 측정값)"}</span>}
       </div>
-      <div className="mt-2 grid gap-2 @min-[900px]:grid-cols-[1fr_1fr]">
+      <div className="mt-2 grid grid-cols-1 gap-2 @min-[900px]:grid-cols-[1fr_1fr]">
         <dl className="space-y-1.5 text-[0.82rem]">
           <Row k="감지된 위험" v={p.trigger} />
           <Row k="판단" v={p.decision} />
