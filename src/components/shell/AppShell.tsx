@@ -173,9 +173,9 @@ function FieldBottomNav() {
         {items.map((it) => {
           const on = it.href === active;
           return (
-            <li key={it.href} className="flex-1">
+            <li key={it.href} className="min-w-0 flex-1">
               <Link href={it.href} aria-current={on ? "page" : undefined} className={cx("press relative flex h-[4.9rem] flex-col items-center justify-center gap-1 text-[0.98rem] font-extrabold", on ? "text-theme-ink" : "text-ink-2")} data-testid={`fieldnav-${it.href.replace(/\//g, "-").slice(1)}`}>
-                <span className={cx("grid h-9 w-14 place-items-center rounded-full", on && "bg-active-soft")}>
+                <span className={cx("grid h-9 w-14 max-w-full place-items-center rounded-full", on && "bg-active-soft")}>
                   <NavIcon name={it.icon} size={26} />
                 </span>
                 {it.label}
@@ -391,13 +391,13 @@ function BottomNav() {
           {items.map((it) => {
             const active = isActivePath(pathname, it.href);
             return (
-              <li key={it.href} className="flex-1">
+              <li key={it.href} className="min-w-0 flex-1">
                 <Link
                   href={it.href}
                   aria-current={active ? "page" : undefined}
                   className={cx("press flex h-[3.9rem] flex-col items-center justify-center gap-0.5 text-[0.7rem] font-semibold", active ? "text-theme-ink" : "text-ink-3")}
                 >
-                  <span className={cx("relative grid h-7 w-12 place-items-center rounded-full transition-colors", active && "bg-active-soft")}>
+                  <span className={cx("relative grid h-7 w-12 max-w-full place-items-center rounded-full transition-colors", active && "bg-active-soft")}>
                     <NavIcon name={it.icon} size={21} />
                     {badgeFor(it.href) > 0 && (
                       <span className="num absolute -right-0.5 -top-1 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-full bg-solid px-1 text-[0.64rem] font-bold text-white" aria-label={`${badgeFor(it.href)}건`}>
@@ -410,9 +410,9 @@ function BottomNav() {
               </li>
             );
           })}
-          <li className="flex-1">
+          <li className="min-w-0 flex-1">
             <button type="button" onClick={() => setMore(true)} className="press flex h-[3.9rem] w-full flex-col items-center justify-center gap-0.5 text-[0.7rem] font-semibold text-ink-3" aria-haspopup="dialog" data-testid="bottom-more">
-              <span className="relative grid h-7 w-12 place-items-center rounded-full">
+              <span className="relative grid h-7 w-12 max-w-full place-items-center rounded-full">
                 <MoreHorizontal size={21} />
                 {moreBadge > 0 && (
                   <span className="num absolute -right-0.5 -top-1 grid h-[1.1rem] min-w-[1.1rem] place-items-center rounded-full bg-solid px-1 text-[0.64rem] font-bold text-white" aria-label={`할 일 ${moreBadge}건`} data-testid="bottom-more-badge">

@@ -19,8 +19,10 @@ async function freshStart(page: Page, prefs: Record<string, unknown> = {}) {
   );
 }
 /** 시연 데이터를 만든 뒤 고친다 (화면 이동 전에) */
-const patchDb = (page: Page, fn: string) =>
-  page.evaluate(
+const patchDb = async (page: Page, fn: string) => {
+  // 앱이 시연 데이터를 저장한 뒤에 — 화면이 뜨자마자 고치면 아직 비어 있을 때가 있다 (D-112)
+  await page.waitForFunction((dk) => !!localStorage.getItem(dk), DB);
+  await page.evaluate(
     ([dk, body]) => {
       const db = JSON.parse(localStorage.getItem(dk)!);
       new Function("db", body)(db);
@@ -28,6 +30,7 @@ const patchDb = (page: Page, fn: string) =>
     },
     [DB, fn] as const,
   );
+};
 const top = async (page: Page, id: string) => (await page.getByTestId(id).boundingBox())!.y;
 
 test("대시보드: 처리 대기가 손익 숫자보다 위 · 그래프는 접혀 있다가 펼치면 기억 · 휴대폰은 앞 4가지만", async ({ page }) => {

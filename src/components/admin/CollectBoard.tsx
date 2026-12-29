@@ -4,8 +4,9 @@
  * 받을 돈 챙기기 (D-111) — 아직 다 받지 못한 기성을 한 줄씩.
  * 받기로 한 날과 연락 기록은 사람이 적는다. 앱이 입금 날짜를 예측하지 않는다.
  */
+import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { CalendarClock, MessageSquarePlus } from "lucide-react";
+import { CalendarClock, FileText, MessageSquarePlus } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, cx, inputCls, useOlder } from "@/components/ui/primitives";
 import { FitNumber } from "@/components/domain/Widgets";
@@ -48,6 +49,11 @@ export function CollectBoard({ db }: { db: DemoDB }) {
       <CardHeader
         title="받을 돈 챙기기"
         sub="아직 다 받지 못한 기성입니다. 발주처와 정한 ‘받기로 한 날’과 통화 내용을 남기면, 그날이 됐을 때 ‘처리 대기’와 아침 알림에 나옵니다. 날짜는 사람이 적은 것이며 앱이 예측하지 않습니다. 입금은 오래된 기성부터 채워 계산합니다. 부가세 별도."
+        right={
+          <Link href="/finance/statement" className="press inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-3.5 text-[0.84rem] font-semibold text-ink-2 hover:bg-surface-2" data-testid="collect-statement">
+            <FileText size={15} aria-hidden /> 거래처 내역서
+          </Link>
+        }
       />
       <div className="grid grid-cols-2 gap-2.5 px-5 pb-3 @min-[900px]:grid-cols-4" data-testid="collect-summary">
         <Tile label="약속일 지난 돈" n={s.late.n} amount={s.late.amount} tone={s.late.n ? "err" : undefined} testId="collect-late" />
@@ -188,6 +194,11 @@ export function CollectModal({ db, target, site, unpaid, habit, onClose }: { db:
             ))}
           </div>
         </div>
+        {clientKey(site) && (
+          <Link href={`/finance/statement?${new URLSearchParams({ client: clientKey(site) })}`} className="inline-flex min-h-9 items-center gap-1.5 text-[0.82rem] font-semibold text-theme-ink underline-offset-2 hover:underline" data-testid="collect-to-statement">
+            <FileText size={15} aria-hidden /> 이 거래처에 보낼 내역서 (기성·입금·잔액)
+          </Link>
+        )}
         {notes.length > 0 && (
           <div data-testid="collect-history">
             <p className="text-[0.82rem] font-bold">지난 기록 {notes.length}건</p>
