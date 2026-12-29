@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, UserPlus, Handshake, BadgeCheck, Send, Eye, Plus, Wrench, CircleCheck } from "lucide-react";
+import { GOTO } from "@/lib/browser/urlTab";
 import { useMe, useSignals, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, EmptyState, PageSkeleton, SeverityBadge, cx } from "@/components/ui/primitives";
@@ -32,9 +33,15 @@ function Insights() {
 
   useEffect(() => {
     // 하자보수 현황 등에서 특정 요청으로 오면(?req=) 그 요청으로 내려가 표시 (D-69 점검 반영)
-    const req = new URLSearchParams(window.location.search).get("req");
-    if (req) setTimeout(() => document.getElementById(`req-${req}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 250);
-    else if (window.location.hash === "#requests") setTimeout(() => document.getElementById("requests")?.scrollIntoView({ behavior: "smooth" }), 200);
+    const go = () => {
+      const req = new URLSearchParams(window.location.search).get("req");
+      if (req) setTimeout(() => document.getElementById(`req-${req}`)?.scrollIntoView({ behavior: "smooth", block: "center" }), 250);
+      else if (window.location.hash === "#requests") setTimeout(() => document.getElementById("requests")?.scrollIntoView({ behavior: "smooth" }), 200);
+    };
+    go();
+    // 이 화면을 보고 있다가 찾기에서 다른 요청을 골랐을 때도 (D-117)
+    window.addEventListener(GOTO, go);
+    return () => window.removeEventListener(GOTO, go);
   }, []);
 
   if (!db) return <PageSkeleton />;
@@ -172,9 +179,15 @@ function PartnerInbox({ db }: { db: DemoDB }) {
   const [show, setShow] = useState<"todo" | "all" | null>(null);
   // 하자는 하자보수 화면 한 곳에서 처리한다 (D-76) — 예전 링크(?req=하자)는 그 화면의 그 줄로 넘긴다
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get("req");
-    if (id && db.partnerRequests.some((r) => r.id === id && r.type === "defect")) router.replace(`/defects?req=${id}`);
-    else setFocus(id);
+    const read = () => {
+      const id = new URLSearchParams(window.location.search).get("req");
+      if (id && db.partnerRequests.some((r) => r.id === id && r.type === "defect")) router.replace(`/defects?req=${id}`);
+      else setFocus(id);
+    };
+    read();
+    const again = () => (setShow(null), read());
+    window.addEventListener(GOTO, again);
+    return () => window.removeEventListener(GOTO, again);
   }, [db, router]);
   const requests = db.partnerRequests.filter((r) => r.type !== "defect");
   const defects = db.partnerRequests.filter((r) => r.type === "defect");

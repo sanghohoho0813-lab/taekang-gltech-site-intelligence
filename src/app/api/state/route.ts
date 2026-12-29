@@ -1,14 +1,14 @@
 import type { NextRequest } from "next/server";
 import { currentRev, getView } from "@/server/service";
 import { NextResponse } from "next/server";
-import { errorResponse, json, notLive, renewCookie, requireMember } from "@/server/http";
+import { errorResponse, notLive, renewCookie, requireMember, stateJson } from "@/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 /** 서버 함수 시간 한도 (Vercel 기본 10초보다 넉넉히 · 화면 데이터: 처음 읽을 때 1년치 · D-50) */
 export const maxDuration = 30;
 
-/** 역할별로 걸러진 회사 데이터. ?rev=N 이 최신이면 204 (변경 없음) */
+/** 역할별로 걸러진 회사 데이터. ?rev=N 이 최신이면 204 (변경 없음). 화면이 가진 묶음을 알려 오면 바뀐 묶음만 (D-120) */
 export async function GET(req: NextRequest) {
   const blocked = notLive();
   if (blocked) return blocked;
@@ -19,7 +19,8 @@ export async function GET(req: NextRequest) {
     if (m instanceof Response) return m;
     const known = req.nextUrl.searchParams.get("rev");
     if (known !== null && Number(known) === (await currentRev(m.companyId))) return renewCookie(new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } }), req, renewed);
-    return renewCookie(json(await getView(m)), req, renewed);
+    const { rev, db } = await getView(m);
+    return renewCookie(stateJson(req, db, { rev }), req, renewed);
   } catch (e) {
     return errorResponse(e);
   }

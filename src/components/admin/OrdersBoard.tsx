@@ -19,6 +19,7 @@ import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
 import { backdatedDays, hhmm } from "@/lib/domain/attendance";
 import { GEO_LABEL } from "@/lib/domain/geo";
 import { uid } from "@/lib/domain/ids";
+import { useUrlTab } from "@/lib/browser/urlTab";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
@@ -27,11 +28,13 @@ const WO_LABEL: Record<WorkOrder["status"], string> = { sent: "미접수", recei
 const WO_TONE: Record<WorkOrder["status"], "warn" | "ok" | "info" | "err" | "neutral"> = { sent: "warn", received: "info", in_progress: "info", done: "err", confirmed: "ok", returned: "warn" };
 
 type Tab = "orders" | "reports" | "fixes";
+const TABS: Tab[] = ["orders", "reports", "fixes"];
 
 function Inner() {
   const { db } = useMe();
   const q = useSearchParams().get("tab") as Tab | null;
-  const [tab, setTab] = useState<Tab>(q && ["orders", "reports", "fixes"].includes(q) ? q : "orders");
+  const [tab, setTab] = useState<Tab>(q && TABS.includes(q) ? q : "orders");
+  useUrlTab(TABS, setTab, "orders");
   if (!db) return <PageSkeleton />;
   const toConfirm = (db.workOrders ?? []).filter((w) => w.status === "done").length;
   const unreviewed = db.reports.filter((r) => r.status !== "voided" && !r.review).length;

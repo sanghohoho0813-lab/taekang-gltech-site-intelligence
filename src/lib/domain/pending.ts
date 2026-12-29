@@ -43,8 +43,11 @@ export interface PendingItem {
 const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "collect", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "backup", "warranty", "feedback", "ready"];
 const rank = (k: PendingKey) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
 
-/** role: 대표 확인 대기는 대표 화면에만 (공무 합계를 부풀리지 않게 · D-82 점검). 없으면(아침 알림 등) 모두 */
-export function pendingItems(db: DemoDB, today: string, live: boolean, role?: string): PendingItem[] {
+/**
+ * role: 대표 확인 대기는 대표 화면에만 (공무 합계를 부풀리지 않게 · D-82 점검). 없으면(아침 알림 등) 모두
+ * integrityErrs: 숫자 맞추기 점검을 화면이 따로 돌렸을 때 그 빨간 줄 수 (D-120). 없으면 여기서 돌린다
+ */
+export function pendingItems(db: DemoDB, today: string, live: boolean, role?: string, integrityErrs?: number): PendingItem[] {
   const wos = db.workOrders ?? [];
   // 끝난 최근 석 달 마감 (D-82) — 아직 마감 안 한 달 · 대표 확인 대기 · 마감(확인) 뒤 바뀐 것. 해당 없으면 줄을 보이지 않는다
   const cs = closeStatuses(db, today);
@@ -58,7 +61,7 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     ...(changed.length ? [{ key: "close-change" as const, label: `${ml(changed)} 마감 뒤 바뀐 것`, n: changed.reduce((a, c) => a + c.changes, 0), href: `/close?month=${changed[0].month}#close-changes` }] : []),
   ];
   // 숫자 맞추기 점검의 빨간 줄 (D-85) — 화면끼리 숫자가 다르면 생기면 안 되는 일이라 맨 위에
-  const integrityErr = moneyIntegrity(db, today).filter((c) => c.level === "err").length;
+  const integrityErr = integrityErrs ?? moneyIntegrity(db, today).filter((c) => c.level === "err").length;
   const items: PendingItem[] = [
     ...(integrityErr ? [{ key: "integrity" as const, label: "숫자 맞추기 점검 — 화면끼리 다른 숫자 (개발 담당에게 알림)", n: integrityErr, href: "/data#integrity" }] : []),
     // 회원가입 승인 대기 (D-90) — 서버가 승인 담당에게만 숫자를 준다

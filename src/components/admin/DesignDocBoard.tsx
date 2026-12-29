@@ -195,16 +195,16 @@ export function DesignDocBoard() {
           <Tbl label="데이터 구조표">
             <thead>
               <tr>
-                <th className={cx(th, "w-24")}>데이터</th>
-                <th className={th}>담는 내용</th>
-                <th className={cx(th, "w-32")}>현장 직원에게</th>
-                <th className={cx(th, "w-24")}>발주처에게</th>
-                <th className={cx(th, "w-32")}>보관</th>
+                <th className={cx(th, "w-24 print:w-[13%]")}>데이터</th>
+                <th className={cx(th, "print:w-[39%]")}>담는 내용</th>
+                <th className={cx(th, "w-32 print:w-[16%]")}>현장 직원에게</th>
+                <th className={cx(th, "w-24 print:w-[15%]")}>발주처에게</th>
+                <th className={cx(th, "w-32 print:w-[17%]")}>보관</th>
               </tr>
             </thead>
             <tbody>
               {Object.entries(COLLECTION_SPEC).map(([k, c]) => (
-                <tr key={k} data-testid="design-collection">
+                <tr key={k} className="break-inside-avoid" data-testid="design-collection">
                   <td className={cx(td, "font-bold")}>{c.label}</td>
                   <td className={td}>{c.holds}</td>
                   <td className={cx(td, "text-[0.8rem]", c.field === DATA_NONE && "text-center text-ink-3")}>{c.field}</td>

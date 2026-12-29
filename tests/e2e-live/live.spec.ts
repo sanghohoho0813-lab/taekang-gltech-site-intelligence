@@ -198,7 +198,11 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(page.locator(`[data-testid="att-site"][data-site="${siteId}"]`)).toContainText("반경 300m");
     // 공무 확인 후 반영으로
     await page.goto("/admin");
-    await page.getByTestId("admin-tab-settings").click();
+    await expect(page.getByTestId("admin-tab-settings")).toBeVisible();
+    // 찾기로 같은 화면의 다른 탭까지 (D-117) — 실제 운영에만 있는 화면
+    await page.getByTestId("global-search").fill("회사 설정");
+    await page.getByTestId("find-item").first().click();
+    await expect(page.locator("#set-name")).toBeVisible();
     await pick(page, "approval-review");
     await page.getByTestId("settings-save").click();
     await expect(page.getByText("운영 설정을 저장했습니다")).toBeVisible();
@@ -1705,6 +1709,21 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const ceo = await login(browser, CEO.email, CEO.password);
     await ceo.goto("/admin?tab=members");
     await expect(ceo.getByTestId("admin-tab-members")).toContainText("가입 신청 1");
+    // 다른 것을 저장해도 신청 수가 사라지지 않는다 (D-120) — 저장 답에 서버 알림이 빠져 있던 문제
+    await ceo.getByTestId("admin-tab-settings").click();
+    const saved = ceo.waitForResponse((r) => r.url().includes("/api/commands"));
+    await ceo.getByTestId("settings-save").click();
+    // 바뀐 것만 받는다: 가진 묶음 표시를 보냈고
+    const res = await saved;
+    expect(res.request().headers()["x-tk-have"]).toBeTruthy();
+    const body = await res.json();
+    expect(body.sync).toBe(1);
+    // 그대로인 현장 목록은 표시만, 한 줄 늘어난 활동 이력은 내용까지
+    expect(body.db.sites.l.map((p: unknown[]) => p.length)).toEqual([1]);
+    expect(body.db.activityLogs.l.some((p: unknown[]) => p.length === 2)).toBe(true);
+    await expect(ceo.getByText("운영 설정을 저장했습니다")).toBeVisible();
+    await expect(ceo.getByTestId("admin-tab-members")).toContainText("가입 신청 1");
+    await ceo.getByTestId("admin-tab-members").click();
     const row = ceo.getByTestId("signup-row").filter({ hasText: "최신입" });
     await expect(row).toContainText("010-2222-3333");
     await row.getByTestId("signup-approve").click();

@@ -47,6 +47,13 @@ export async function getView(m: Member): Promise<{ rev: number; db: DemoDB }> {
   const at = new Date();
   const state = applyIntakeRetention(applyLocationRetention(loaded, at), at);
   const view = viewFor(m, state);
+  await addServerNotes(m, view);
+  return { rev: loaded.rev, db: view };
+}
+
+/** 회사 자료 밖(서버만 아는 것)에서 화면에 함께 주는 것 — 명령 뒤에도 같게 (D-120: 저장 한 번이면 ‘가입 신청’ 표시와 백업 알림이 사라지던 것) */
+async function addServerNotes(m: Member, view: DemoDB): Promise<void> {
+  const db = await getDb();
   // 가입 승인 대기 수 (D-90) — 본사 화면의 메뉴·처리 대기에. 승인 권한이 있는 사람에게만 숫자를 준다
   if (canApprove(m)) {
     const [c] = await db.query<{ n: number }>(`select count(*)::int as n from members where company_id = $1 and signup_status = 'pending'`, [m.companyId]);
@@ -57,7 +64,6 @@ export async function getView(m: Member): Promise<{ rev: number; db: DemoDB }> {
     const [b] = await db.query<{ at: string | null }>(`select data->>'at' as at from records where company_id = $1 and collection = $2 and id = $3`, [m.companyId, META_COLLECTION, LAST_BACKUP_ID]);
     view.backup = { lastAt: b?.at ?? null };
   }
-  return { rev: loaded.rev, db: view };
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
@@ -214,6 +220,7 @@ export async function executeCommand(m: Member, name: unknown, args: unknown): P
   rememberState(m.companyId, done.saved, done.loadedAt);
   // 저장이 끝난 뒤에 알림 — 실패해도 명령 결과에는 영향 없음
   if (notices.length) await deliver(m.companyId, notices).catch((e) => console.error("[push]", e));
+  await addServerNotes(m, response.db).catch((e) => console.error("[notes]", e));
   return response;
 }
 

@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { executeCommand } from "@/server/service";
 import { RULES, limited } from "@/server/rateLimit";
-import { crossSite, errorResponse, json, notLive, readJson, requireMember } from "@/server/http";
+import { crossSite, errorResponse, notLive, readJson, requireMember, stateJson } from "@/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,7 +18,8 @@ export async function POST(req: NextRequest) {
     const slow = limited(RULES.commands, m.id);
     if (slow) return slow;
     const body = (await readJson(req)) as { name?: unknown; args?: unknown };
-    return json(await executeCommand(m, body.name, body.args));
+    const { result, rev, db } = await executeCommand(m, body.name, body.args);
+    return stateJson(req, db, { result, rev });
   } catch (e) {
     return errorResponse(e);
   }

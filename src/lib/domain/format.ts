@@ -124,6 +124,9 @@ export function fmtRelative(iso: string, now = Date.now()): string {
 // 날짜 포맷터는 한 번만 만든다 — 매번 만들면 1년치 자료에서 월 마감·손익 계산이 수백 ms 느려졌다 (D-85 측정)
 let dayFmt: Intl.DateTimeFormat | null = null;
 export function todayIso(now = new Date()): string {
+  // 한국은 1988년 10월 뒤로 늘 9시간 차이 — 바로 셈한다 (D-118: 날짜 틀 도구는 느려, 달 마감 여러 번이면 이것만 0.2초)
+  const t = now.getTime();
+  if (t > 600_000_000_000) return new Date(t + 32_400_000).toISOString().slice(0, 10);
   dayFmt ??= new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" });
   return dayFmt.format(now);
 }

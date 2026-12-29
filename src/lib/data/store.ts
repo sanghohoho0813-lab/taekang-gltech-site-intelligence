@@ -9,6 +9,7 @@ import { useSyncExternalStore } from "react";
 import type { DemoDB, RoleId } from "@/lib/domain/types";
 import { createSeed, ROLE_DEFAULT_USER } from "./seed";
 import { CommandError } from "./commands";
+import { HAVE_HEADER, applySync, haveOf, isSyncBody, type SyncSnap } from "./sync";
 import { COMMANDS, type CommandArgs, type CommandName, type CommandResult } from "./registry";
 import { applyLocationRetention } from "./privacyCommands";
 import { applyShareRetention } from "./shareCommands";
@@ -191,6 +192,8 @@ let liveRev = -1;
 let liveError: string | null = null;
 let liveSyncedAt: string | null = null;
 let inflight: Promise<void> | null = null;
+/** 바뀐 만큼만 받기를 끔 (합치지 못한 적이 있을 때) */
+let syncOff = false;
 
 function startLive() {
   window.addEventListener("storage", (e) => {
@@ -232,10 +235,22 @@ function handleAuth(status: number, body: { code?: string } | null): boolean {
   return false;
 }
 
-function applyLive(db: DemoDB, rev: number) {
+/** 화면이 가진 묶음 — 다음 요청에 알려 바뀐 것만 받는다 (D-120) */
+let liveSnap: SyncSnap | null = null;
+
+/** 답을 회사 자료로. 가진 묶음과 합칠 때는 **보낼 때 가지고 있던 것**(base)과 합친다 — 기다리는 사이 다른 답이 먼저 왔을 수 있다 */
+function readLive(body: unknown, base: SyncSnap | null): { db: DemoDB; rev: number; snap: SyncSnap | null } {
+  const b = body as { db: DemoDB; rev: number };
+  if (!isSyncBody(body)) return { db: b.db, rev: Number(b.rev), snap: null };
+  const snap = applySync(base, body);
+  return { db: snap.db, rev: Number(body.rev), snap };
+}
+
+function applyLive({ db, rev, snap }: { db: DemoDB; rev: number; snap: SyncSnap | null }) {
   if (rev < liveRev) return;
   liveDb = db;
   liveRev = rev;
+  liveSnap = snap;
   liveError = null;
   liveSyncedAt = new Date().toISOString();
   lastSavedAt = liveSyncedAt;
@@ -246,7 +261,8 @@ export function liveFetch(): Promise<void> {
   if (inflight) return inflight;
   inflight = (async () => {
     try {
-      const r = await fetch(`/api/state${liveRev >= 0 ? `?rev=${liveRev}` : ""}`, { cache: "no-store", credentials: "same-origin" });
+      const base = liveSnap;
+      const r = await fetch(`/api/state${liveRev >= 0 ? `?rev=${liveRev}` : ""}`, { cache: "no-store", credentials: "same-origin", headers: syncOff ? {} : { [HAVE_HEADER]: haveOf(base) } });
       if (r.status === 204) {
         liveSyncedAt = new Date().toISOString();
         if (liveError) {
@@ -257,12 +273,22 @@ export function liveFetch(): Promise<void> {
       }
       const body = await r.json().catch(() => null);
       if (handleAuth(r.status, body)) return;
-      if (!r.ok) {
+      if (!r.ok || !body?.db) {
         liveError = body?.error ?? "서버에서 데이터를 받지 못했습니다.";
         emit();
         return;
       }
-      applyLive(body.db as DemoDB, Number(body.rev));
+      let next;
+      try {
+        next = readLive(body, base);
+      } catch {
+        // 합치지 못하면(있어서는 안 되는 일) 다음부터 예전처럼 전부 받는다 — 틀린 자료를 보여 주지 않는다
+        syncOff = true;
+        liveSnap = null;
+        liveRev = -1;
+        return;
+      }
+      applyLive(next);
     } catch {
       liveError = "서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요.";
       emit();
@@ -423,8 +449,9 @@ export async function run<N extends CommandName>(name: N, args: CommandArgs<N>):
     return dispatch((d, ctx) => fn(applyIntakeRetention(applyShareRetention(applyLocationRetention(d, ctx.now), ctx.now), ctx.now), args, ctx));
   }
   let r: Response;
+  const base = liveSnap;
   try {
-    r = await fetch("/api/commands", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", body: JSON.stringify({ name, args }) });
+    r = await fetch("/api/commands", { method: "POST", headers: { "Content-Type": "application/json", ...(syncOff ? {} : { [HAVE_HEADER]: haveOf(base) }) }, credentials: "same-origin", body: JSON.stringify({ name, args }) });
   } catch {
     throw new CommandError("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해주세요.", "NETWORK");
   }
@@ -436,7 +463,20 @@ export async function run<N extends CommandName>(name: N, args: CommandArgs<N>):
     const code = ["VALIDATION", "DUPLICATE", "NOT_FOUND", "STATE"].includes(body?.code) ? body.code : "STATE";
     throw new CommandError(body?.error ?? "저장하지 못했습니다.", code, body?.fieldErrors ?? {});
   }
-  applyLive(body.db as DemoDB, Number(body.rev));
+  if (!body?.db) {
+    // 저장은 끝났는데 답이 오다가 끊긴 경우 — 화면을 다시 읽어 저장된 모습을 보여 준다 (D-120)
+    void liveFetch();
+    throw new CommandError("저장한 뒤 답을 받다가 연결이 끊겼습니다. 화면에 저장됐는지 확인한 뒤, 안 되어 있으면 다시 시도해주세요.", "NETWORK");
+  }
+  try {
+    applyLive(readLive(body, base));
+  } catch {
+    // 저장은 됐다 — 화면만 전부 다시 받는다
+    syncOff = true;
+    liveSnap = null;
+    liveRev = -1;
+    await liveFetch();
+  }
   broadcast("db");
   return body.result as CommandResult<N>;
 }

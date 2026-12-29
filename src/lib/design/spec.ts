@@ -241,13 +241,44 @@ export const FLOWS: { key: string; title: string; steps: FlowStep[] }[] = [
   },
   {
     key: "money",
-    title: "원가·기성 (대표·본사)",
+    title: "원가·손익 (대표·본사)",
     steps: [
       { who: "manager", text: "현장 등록 — 원 계약 금액·실행예산 5개 공종·현장 담당·공정 단계" },
       { who: "field", text: "현장 보고의 추가 비용이 ‘확인 대기’로 들어온다 (현장에는 금액 판단 정보가 가지 않음)" },
       { who: "manager", text: "공무 확인으로 금액을 확정하면 손익에 반영 (발생 원가 + 잔여 예상 원가 = 예상 총원가)" },
       { who: "manager", text: "‘투입·인건비’에서 작업 인원 × 팀 단가 추정과 실제 노무비를 비교" },
-      { who: "ceo", text: "‘기성·수금’에서 변경공사·기성 청구·입금·미수를 보고, ‘대표 보고서’로 현장별 손익 변화를 본다" },
+      { who: "ceo", text: "‘대시보드’와 ‘대표 보고서’에서 현장별 손익 변화와 이익을 바꾼 일을 본다" },
+    ],
+  },
+  {
+    key: "collect",
+    title: "기성 청구·수금·변경공사",
+    steps: [
+      { who: "manager", text: "‘기성·수금’에서 기성을 확정하고 ‘청구서’를 인쇄·PDF·엑셀로 뽑아 발주처에 낸다" },
+      { who: "manager", text: "‘받을 돈 챙기기’에서 받기로 한 날과 연락한 내용을 적고, ‘거래처 내역서’로 잔액을 맞춘다" },
+      { who: "manager", text: "입금을 등록한다 — 뗀 돈은 유보금(나중에 받음)과 공제(못 받음)로 나눈다" },
+      { who: "manager", text: "변경공사는 ‘승인 요청서’를 뽑아 발주처 서명을 받고 ‘증빙 첨부’로 올린다" },
+      { who: "manager", text: "발주처가 승인하면 승인으로 기록한다 — 그때부터 계약금액과 예상이익에 들어간다" },
+    ],
+  },
+  {
+    key: "close",
+    title: "노무비 명세서·월 마감",
+    steps: [
+      { who: "manager", text: "세무사가 준 ‘노무비 명세서’를 올린다 — 이름·주민번호·계좌는 PC에서만 읽고, 현장별 합계만 저장" },
+      { who: "manager", text: "작업 인원 보고·출퇴근과 날짜별로 맞춰 본 뒤, 빠진 노무비를 원가에 넣는다" },
+      { who: "manager", text: "‘월 마감’의 ‘닫기 전에 볼 것’을 처리하고 마감한다 — 세무·회계용 엑셀" },
+      { who: "ceo", text: "마감 숫자를 보고 ‘대표 확인’ — 마감 뒤에 바뀐 금액은 따로 표시된다" },
+    ],
+  },
+  {
+    key: "defect",
+    title: "하자보수",
+    steps: [
+      { who: "partner", text: "포털에서, 또는 계정이 없는 관리사무소가 ‘하자 접수 QR’로 사진과 함께 알린다" },
+      { who: "manager", text: "‘하자보수’에서 ‘작업지시 보내기’ → 현장이 끝내면 확인하고 회신한다" },
+      { who: "partner", text: "보수 결과를 확인하고, 덜 됐으면 다시 알린다" },
+      { who: "manager", text: "하자 관리대장과 현장별 하자보증 기간을 본다" },
     ],
   },
   {
@@ -267,8 +298,8 @@ export const MODULES: { no: string; name: string; routes: string[]; note: string
   { no: "01", name: "GPS 근태·현장 확인", routes: ["/field", "/field/fix", "/attendance", "/orders", "/signup"], note: "직원 회원가입 신청·승인(가입 승인 담당)·출퇴근(동의·서버 판정)·근태 수정 요청·본사 승인·정정 이력·현장 QR(선택)·통신 끊김 보관 후 자동 전송" },
   { no: "02", name: "현장 업무보고", routes: ["/field/report", "/field/crew", "/field/material", "/orders", "/daily", "/photos"], note: "작업지시와 연결된 보고·사진·작업 인원·자재 반입·설치 수량·공사일보·사진대장 자동 작성" },
   { no: "03", name: "본사-현장 소통", routes: ["/orders", "/my-actions", "/audit"], note: "지시→접수→진행→완료→확인, 보완 요청, 휴대폰 알림, 활동 이력" },
-  { no: "04", name: "공정·투입 원가", routes: ["/sites", "/schedule", "/labor", "/payroll", "/finance"], note: "현장 손익·공정 일정·투입 인건비 추정 vs 실제·노무비 명세서(검산·원가 반영)·기성·변경공사·자재 설치율·기성 청구 지연 표시" },
-  { no: "05", name: "대표자 통합 현황판", routes: ["/dashboard", "/report", "/insights"], note: "처리 대기·현장별 손익·위험 신호(규칙 기반)·대표 보고서" },
+  { no: "04", name: "공정·투입 원가", routes: ["/sites", "/schedule", "/labor", "/payroll", "/finance", "/close"], note: "현장 손익·공정 일정·투입 인건비 추정 vs 실제·노무비 명세서(검산·원가 반영)·기성 청구서·받을 돈·거래처 내역서·변경공사 승인 요청서·월 마감·자재 설치율" },
+  { no: "05", name: "대표자 통합 현황판", routes: ["/dashboard", "/report", "/insights"], note: "처리 대기·현장별 손익·위험 신호(규칙 기반)·대표 보고서(달·한 해)" },
   { no: "06", name: "고객·협력사 초기화면", routes: ["/partner", "/partner/report", "/defects"], note: "공개 현장 진행·공정 사진·견적 문의·주문 요청·하자보수(사진·보수 진행·확인·본사 하자보수 현황·관리대장)·월간 공정 보고서·보고서 링크 (내부 금액 비노출)" },
   { no: "07", name: "기존 프로그램 일부 기능", routes: ["/data"], note: "엑셀 가져오기 7종·내려받기 — 합의 항목은 계약에 따라 확정" },
 ];

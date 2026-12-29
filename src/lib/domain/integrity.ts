@@ -15,7 +15,7 @@
 import { similarClients } from "./collections";
 import type { DemoDB } from "./types";
 import { portfolioTotals, siteFinancials } from "./calc";
-import { monthClose, monthCostRows, previousMonth, profitEvents, coProfitDay } from "./monthClose";
+import { monthClose, siteSlices, monthCostRows, previousMonth, profitEvents, coProfitDay } from "./monthClose";
 import { monthWorkbook } from "./monthWorkbook";
 import { coByEntry } from "./changeOrders";
 import { CATEGORY_LABEL } from "./labels";
@@ -55,10 +55,25 @@ export function moneyMonths(db: DemoDB, today: string): string[] {
 }
 
 export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
+  const g = moneyIntegritySteps(db, today);
+  for (;;) {
+    const r = g.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** 같은 점검을 조금씩 — 대시보드가 먼저 뜨고 나서 틈틈이 돌린다. 자료가 몇 년 쌓이면 한 번에 할 때 화면이 멈춘다 (D-120) */
+export function* moneyIntegritySteps(db: DemoDB, today: string): Generator<undefined, IntegrityCheck[]> {
   const out: IntegrityCheck[] = [];
   const md = (d: string) => fmtMd(d, today);
   const months = moneyMonths(db, today);
-  const reports = months.map((m) => monthClose(db, m, today));
+  const slices = siteSlices(db);
+  yield;
+  const reports: ReturnType<typeof monthClose>[] = [];
+  for (const m of months) {
+    reports.push(monthClose(db, m, today, { moneyOnly: slices }));
+    yield;
+  }
   const thisMonth = reports[reports.length - 1];
 
   // ── err: 월 마감 합 = 현장 누계 ──
@@ -91,7 +106,7 @@ export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
 
   // ── err: 이달 원가 CSV(엑셀)의 ‘확정’ 줄 합 = 그 달 월 마감 원가 ──
   const csvBad: string[] = [];
-  months.forEach((m, i) => {
+  for (const [i, m] of months.entries()) {
     const rows = monthCostRows(db, m, today);
     const head = rows[0] as string[];
     const amt = head.indexOf("금액(원)");
@@ -99,7 +114,8 @@ export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
     const csv = rows.slice(1).filter((r) => r[st] === "확정").reduce((a, r) => a + Number(r[amt]), 0);
     const screen = reports[i].money.reduce((a, x) => a + x.costTotal, 0);
     if (csv !== screen) csvBad.push(`${m}: CSV ${fmtMan(csv)} · 월 마감 ${fmtMan(screen)}`);
-  });
+    yield;
+  }
   out.push(
     csvBad.length
       ? { key: "csv", level: "err", title: "이달 원가 CSV 합이 월 마감 원가와 다릅니다", detail: csvBad.join(" · "), href: "/close" }
@@ -108,10 +124,11 @@ export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
 
   // ── err: 월 마감 엑셀(세무·회계용)의 합계 = 월 마감 화면 (D-87) — 시트에 적힌 숫자를 다시 읽어 맞춘다 ──
   const xlsxBad: string[] = [];
-  months.forEach((m, i) => {
-    const w = monthWorkbook(db, m, today, { report: reports[i], light: true });
+  for (const [i, m] of months.entries()) {
+    const w = monthWorkbook(db, m, today, { report: reports[i], light: true, slices });
     for (const c of w.checks.filter((x) => !x.ok)) xlsxBad.push(`${m} ${c.label}: 엑셀 ${fmtMan(c.sheet)} · 화면 ${fmtMan(c.screen)}`);
-  });
+    yield;
+  }
   out.push(
     xlsxBad.length
       ? { key: "xlsx", level: "err", title: "월 마감 엑셀 합계가 화면과 다릅니다", detail: xlsxBad.slice(0, 6).join(" · "), href: "/close" }

@@ -183,10 +183,56 @@ const short = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}
 const man = (n: number) => `${Math.round(n / 10_000).toLocaleString("ko-KR")}만 원`;
 const WORKDAY = (d: string) => new Date(`${d}T12:00:00Z`).getUTCDay() !== 0;
 
+/**
+ * 현장마다 그 현장 줄만 담은 자료 (D-118) — 달마다·현장마다 전체 자료를 처음부터 훑지 않게. 계산식은 그대로 같은 함수를 쓴다.
+ * 만든 자리에서 바로 쓰고 버린다 (기억해 두면 자료가 바뀐 뒤 옛 숫자가 나온다).
+ */
+export function siteSlices(db: DemoDB): Map<string, DemoDB> {
+  const by = <T extends { siteId: string }>(xs: T[] | undefined) => {
+    const m = new Map<string, T[]>();
+    for (const x of xs ?? []) {
+      const g = m.get(x.siteId);
+      if (g) g.push(x);
+      else m.set(x.siteId, [x]);
+    }
+    return m;
+  };
+  const contracts = by(db.contracts);
+  const budgets = by(db.budgets);
+  const forecasts = by(db.forecasts);
+  const costEntries = by(db.costEntries);
+  const billings = by(db.billings);
+  const payments = by(db.payments);
+  const changeOrders = by(db.changeOrders);
+  const attendance = by(db.attendance);
+  const forecastChanges = by(db.forecastChanges);
+  const profitAdjustments = by(db.profitAdjustments);
+  const receivableAdjustments = by(db.receivableAdjustments);
+  return new Map(
+    db.sites.map((s) => [
+      s.id,
+      {
+        ...db,
+        contracts: contracts.get(s.id) ?? [],
+        budgets: budgets.get(s.id) ?? [],
+        forecasts: forecasts.get(s.id) ?? [],
+        costEntries: costEntries.get(s.id) ?? [],
+        billings: billings.get(s.id) ?? [],
+        payments: payments.get(s.id) ?? [],
+        changeOrders: changeOrders.get(s.id) ?? [],
+        attendance: attendance.get(s.id) ?? [],
+        forecastChanges: forecastChanges.get(s.id) ?? [],
+        profitAdjustments: profitAdjustments.get(s.id) ?? [],
+        receivableAdjustments: receivableAdjustments.get(s.id) ?? [],
+      },
+    ]),
+  );
+}
+
 /** 이 달에 일한(또는 진행 중이던) 현장 — 준공 현장도 이 달 안에 끝났으면 넣는다 */
-export function closeSites(db: DemoDB, from: string, to: string): Site[] {
+export function closeSites(all: DemoDB, from: string, to: string, slices?: Map<string, DemoDB>): Site[] {
   // 준공한 다음 달에 들어온 입금·기성·원가·재추정·변경공사도 그 달 마감에 나오도록 (D-79 대표 점검 — 11월 판교 입금 3,500만이 11월 마감에서 빠짐)
-  const touched = (id: string) =>
+  const touched = (id: string, db: DemoDB) =>
     (db.attendance ?? []).some((a) => a.siteId === id && inRange(a.workDate, from, to)) ||
     db.billings.some((x) => x.siteId === id && x.status === "confirmed" && inRange(x.billedDate, from, to)) ||
     db.payments.some((x) => x.siteId === id && inRange(x.receivedDate, from, to)) ||
@@ -198,7 +244,7 @@ export function closeSites(db: DemoDB, from: string, to: string): Site[] {
     // 유보금·공제·유보금 받음 (D-89) — 그 달 월말 미수가 바뀐 현장
     activeAdjustments(db, id).some((a) => inRange(a.date, from, to) || (a.released ?? []).some((r) => inRange(r.date, from, to)));
   // 착공 전 달이라도 그 달 날짜로 돈·원가가 있으면 넣는다 — 자재 선발주처럼 착공 전 발생일 원가가 어느 달에도 안 잡혀 월 합 ≠ 누계가 되던 문제 (D-85)
-  return db.sites.filter((s) => touched(s.id) || (s.startDate <= to && (s.status === "active" || s.endDate >= from)));
+  return all.sites.filter((s) => touched(s.id, slices?.get(s.id) ?? all) || (s.startDate <= to && (s.status === "active" || s.endDate >= from)));
 }
 
 /**
@@ -262,17 +308,23 @@ export function profitEvents(db: DemoDB, siteId: string, from: string, to: strin
   return events.sort((a, x) => a.date.localeCompare(x.date));
 }
 
-export function monthClose(db: DemoDB, month: string, today = todayIso()): MonthCloseReport {
+/**
+ * moneyOnly (D-118): 숫자 맞추기 점검이 모든 달을 부를 때 — 돈과 이익만 계산하고 노무·출퇴근·닫기 전에 볼 것은 비운다.
+ * 돈과 이익은 화면에 쓰는 것과 같은 줄이 계산한다.
+ */
+export function monthClose(db: DemoDB, month: string, today = todayIso(), opts: { moneyOnly?: Map<string, DemoDB> } = {}): MonthCloseReport {
   const b = monthBounds(month);
   const from = b.from;
   const to = b.to < today ? b.to : today;
   const ended = b.to < today;
-  const sites = closeSites(db, from, to);
+  const of = (id: string) => opts.moneyOnly?.get(id) ?? db;
+  const sites = closeSites(db, from, to, opts.moneyOnly);
   const name = (id: string) => db.users.find((u) => u.id === id)?.name ?? "알 수 없음";
 
   // ── 금액 ──
-  const endAr = (siteId: string) => outstandingOn(db, siteId, to);
+  const endAr = (siteId: string) => outstandingOn(of(siteId), siteId, to);
   const money: CloseSiteMoney[] = sites.map((site) => {
+    const db = of(site.id);
     const bills = db.billings.filter((x) => x.siteId === site.id && x.status === "confirmed");
     const pays = db.payments.filter((x) => x.siteId === site.id);
     const entries = db.costEntries.filter((e) => e.siteId === site.id && inRange(e.date, from, to));
@@ -306,11 +358,12 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
 
   // ── 이익 변화 이유 (이 달에 생긴 일만 · 더하면 맞도록) ──
   const profit: CloseSiteProfit[] = sites.map((site) => {
-    const events = profitEvents(db, site.id, from, to);
-    const f = siteFinancials(db, site.id);
+    const events = profitEvents(of(site.id), site.id, from, to);
+    const f = siteFinancials(of(site.id), site.id);
     const base = db.baseline[site.id]?.expectedProfit;
     return { site, events, net: events.reduce((a, e) => a + e.amount, 0), expectedProfit: f.expectedProfit, sinceBaseline: base === undefined ? 0 : f.expectedProfit - base };
   });
+  if (opts.moneyOnly) return { month, from, to, ended, money, totals, quietAr, late, lateMoney, profit, labor: [], people: [], items: [], completedSites: [] };
 
   // ── 노무 (준공 현장도 이 달에 일했으면) ──
   const labor: CloseLabor[] = sites

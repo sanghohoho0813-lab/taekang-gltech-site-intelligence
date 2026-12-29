@@ -1,5 +1,6 @@
 "use client";
 
+import { GOTO } from "@/lib/browser/urlTab";
 import { createContext, forwardRef, useContext, useEffect, useId, useRef, useState, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { AlertTriangle, ChevronDown, CircleAlert, CircleCheck, Info, Loader2 } from "lucide-react";
 import type { Severity } from "@/lib/domain/types";
@@ -147,10 +148,17 @@ function useHashTarget(names: string, onHit: () => void) {
       window.setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: "start" }), 60);
     };
     const later = () => window.setTimeout(check, 0);
+    // 찾기에서 같은 곳을 다시 골랐을 때도 연다 (D-117)
+    const again = () => {
+      seen.current = { raw: "", done: false };
+      check();
+    };
     check();
+    window.addEventListener(GOTO, again);
     window.addEventListener("hashchange", check);
     window.addEventListener("click", later);
     return () => {
+      window.removeEventListener(GOTO, again);
       window.removeEventListener("hashchange", check);
       window.removeEventListener("click", later);
     };

@@ -16,7 +16,8 @@ import { IS_LIVE } from "@/lib/mode";
 import { useToast } from "@/components/ui/Toast";
 import { Sidebar, GroupIcon, isActivePath } from "./Sidebar";
 import { Clock } from "./Clock";
-import { GlobalSearch, NotificationBell, UserMenu } from "./HeaderTools";
+import { Finder } from "./Finder";
+import { NotificationBell, UserMenu } from "./HeaderTools";
 import { LogoMark } from "./Logo";
 import { OutboxRunner } from "@/components/easy/Outbox";
 import { installErrorReporter } from "@/lib/browser/errorReport";
@@ -98,7 +99,7 @@ export function SampleDataBanner() {
 function DesktopHeader() {
   return (
     <header className="no-print sticky top-[var(--demo-bar-h)] z-30 hidden h-16 items-center gap-3 border-b border-line bg-surface/92 px-5 backdrop-blur lg:flex">
-      <GlobalSearch className="w-full min-w-[11rem] max-w-[26rem]" />
+      <Finder variant="bar" className="w-full min-w-[11rem] max-w-[26rem]" />
       <div className="ml-auto flex items-center gap-2">
         <span className="hidden text-[0.85rem] text-ink-2 @3xl/shell:inline">
           <Clock />
@@ -259,7 +260,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
     document.documentElement.classList.add("tk-scroll-lock");
     // 열면 메뉴 안으로 초점, Tab은 메뉴 안에서만 돌고, 닫으면 연 버튼으로 돌아간다 (D-67 점검 반영)
     const back = document.activeElement as HTMLElement | null;
-    const focusables = () => Array.from(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled])") ?? []);
+    const focusables = () => Array.from(panelRef.current?.querySelectorAll<HTMLElement>("a[href], button:not([disabled]), input") ?? []);
     window.setTimeout(() => focusables()[0]?.focus(), 0);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") return onClose();
@@ -301,6 +302,7 @@ export function MobileDrawer({ open, onClose }: { open: boolean; onClose: () => 
           <p className="text-shell-muted">{ROLE_LABEL[role]}{IS_LIVE ? "" : " · 권한 프리뷰 (설정에서 전환)"}</p>
         </div>
         <nav className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+          {(role === "ceo" || role === "manager") && <Finder variant="menu" onGo={onClose} />}
           {/* 숫자가 붙은 메뉴는 맨 위에 한 번 더 — 열자마자 할 일이 보이게 (하자보수가 열두 번째라 아래에 숨던 문제 · 점검 11차) */}
           {(() => {
             const todo = items.filter((i) => badgeFor(i.href) > 0);

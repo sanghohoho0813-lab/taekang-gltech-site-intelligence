@@ -2,10 +2,11 @@
 
 /** 대표·관리자 — 처리 대기 (계약 모듈 05: 보고 미처리·근태 예외·작업지시 지연·인건비 불일치·고객 요청) */
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import type { DemoDB } from "@/lib/domain/types";
 import { todayIso } from "@/lib/domain/format";
+import { moneyIntegritySteps } from "@/lib/domain/integrity";
 import { pendingItems, type PendingItem } from "@/lib/domain/pending";
 import { IS_LIVE } from "@/lib/mode";
 import { useMe } from "@/lib/data/hooks";
@@ -20,7 +21,27 @@ export function usePendingItems(db: DemoDB) {
   const { role } = useMe();
   // 자료가 바뀔 때만 다시 센다 (5초 동기화마다 숫자 맞추기 점검까지 다시 돌지 않게 · D-85)
   const today = todayIso();
-  return useMemo(() => pendingItems(db, today, IS_LIVE, role), [db, today, role]);
+  const errs = useIntegrityErrors(db, today);
+  return useMemo(() => pendingItems(db, today, IS_LIVE, role, errs), [db, today, role, errs]);
+}
+
+/** 숫자 맞추기 점검의 빨간 줄 수 — 화면이 뜬 뒤 조금씩 센다. 다시 세는 동안에는 앞의 수를 그대로 보인다 (D-120) */
+function useIntegrityErrors(db: DemoDB, today: string): number {
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    const steps = moneyIntegritySteps(db, today);
+    let timer = window.setTimeout(run, 250);
+    function run() {
+      const until = performance.now() + 10;
+      do {
+        const r = steps.next();
+        if (r.done) return setN(r.value.filter((c) => c.level === "err").length);
+      } while (performance.now() < until);
+      timer = window.setTimeout(run, 0);
+    }
+    return () => window.clearTimeout(timer);
+  }, [db, today]);
+  return n;
 }
 
 export function PendingBoard({ items }: { items: PendingItem[] }) {

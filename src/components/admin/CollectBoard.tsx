@@ -45,7 +45,21 @@ export function CollectBoard({ db }: { db: DemoDB }) {
   // 약속일이 됐거나 지난 돈은 접지 않는다
   const older = useOlder(rows, { keep: (r) => r.state === "late" || r.state === "today", testId: "collect-older" });
   const editing = rows.find((r) => r.id === open);
-  if (!rows.length) return null;
+  // 받을 돈이 없을 때도 자리는 남긴다 — ‘찾기’나 ‘처리 대기’에서 왔는데 아무것도 없으면 잘못 온 줄 안다
+  if (!rows.length)
+    return db.billings.some((b) => b.status === "confirmed") ? (
+      <Card id="collect" className="scroll-mt-24" data-testid="collect-empty">
+        <CardHeader
+          title="받을 돈 챙기기"
+          sub="지금 받을 돈이 없습니다 — 확정한 기성을 모두 받았습니다"
+          right={
+            <Link href="/finance/statement" className="press inline-flex min-h-10 items-center gap-1.5 rounded-full border border-line px-3.5 text-[0.84rem] font-semibold text-ink-2 hover:bg-surface-2">
+              <FileText size={15} aria-hidden /> 거래처 내역서
+            </Link>
+          }
+        />
+      </Card>
+    ) : null;
   return (
     <Card id="collect" className="scroll-mt-24" data-testid="collect-board">
       <CardHeader

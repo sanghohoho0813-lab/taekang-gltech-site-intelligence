@@ -1,13 +1,52 @@
 /**
  * API 공통 — LIVE 모드 확인, 세션 사용자, 오류 응답, 세션 쿠키, 같은 출처(Origin) 확인.
  */
+import { Readable } from "node:stream";
 import { NextResponse, type NextRequest } from "next/server";
 import { IS_LIVE } from "@/lib/mode";
 import { CommandError, cleanText } from "@/lib/data/commands";
 import { canApprove, memberFromToken, SESSION_COOKIE, SESSION_DAYS, type Member } from "./auth";
 import { ForbiddenError } from "./authz";
+import { syncPieces } from "./stateSync";
+import { HAVE_HEADER } from "@/lib/data/sync";
+import type { DemoDB } from "@/lib/domain/types";
 
 export const json = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: { "Cache-Control": "no-store" } });
+
+/** 이보다 크면 흘려보낸다 (글자 수 · 한글은 글자당 3바이트라 넉넉히 작게) */
+const STREAM_OVER = 100_000;
+
+/**
+ * 회사 자료처럼 커질 수 있는 답 (D-120). 서버(Vercel)는 한 번에 보내는 답이 4.5MB를 넘으면 오류로 바꾼다 —
+ * 흘려보내는 답은 이 한도에 걸리지 않는다. 자료가 몇 달 쌓이면 본사 화면이 통째로 안 열릴 뻔한 것.
+ */
+export function bigJson(pieces: string[]): NextResponse {
+  const init = { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "no-store" } };
+  if (pieces.reduce((n, p) => n + p.length, 0) <= STREAM_OVER) return new NextResponse(pieces.join(""), init);
+  // 압축은 여기서 하지 않는다 — 앞단(Vercel · next start)이 한다. 여기서도 하면 두 번 압축돼 화면이 못 읽는다 (재 보다가 찾음)
+  return new NextResponse(Readable.toWeb(Readable.from(buffers(pieces))) as unknown as ReadableStream<Uint8Array>, init);
+}
+
+/** 잔 조각은 모아서 (조각마다 따로 보내면 느리다) */
+function* buffers(pieces: string[]): Generator<Buffer> {
+  let hold: string[] = [];
+  let size = 0;
+  for (const p of pieces) {
+    hold.push(p);
+    size += p.length;
+    if (size < 256_000) continue;
+    yield Buffer.from(hold.join(""), "utf8");
+    hold = [];
+    size = 0;
+  }
+  if (hold.length) yield Buffer.from(hold.join(""), "utf8");
+}
+
+/** 화면이 가진 묶음을 알려 오면 바뀐 것만, 예전 화면(머리말 없음)에는 전부 */
+export function stateJson(req: NextRequest, view: DemoDB, head: { rev: number; result?: unknown }): NextResponse {
+  const have = req.headers.get(HAVE_HEADER);
+  return bigJson(have === null ? [JSON.stringify({ ...head, db: view })] : syncPieces(view, have, head));
+}
 
 /** 최초 설정·백업 복원에 필요한 설정 코드 (배포 환경변수 SETUP_CODE) */
 export function setupCode(): string | undefined {

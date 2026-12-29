@@ -11,14 +11,17 @@ import { ReviewAdmin } from "@/components/admin/ReviewAdmin";
 import { SettingsAdmin } from "@/components/admin/SettingsAdmin";
 import { MorningBriefCard } from "@/components/admin/MorningBriefCard";
 import { CompanyPushCard } from "@/components/admin/CompanyPushCard";
+import { useUrlTab } from "@/lib/browser/urlTab";
 import { PrivacyAdmin } from "@/components/admin/PrivacyAdmin";
 
 type Tab = "sites" | "members" | "review" | "settings" | "privacy";
+const TABS: Tab[] = ["sites", "members", "review", "settings", "privacy"];
 
 function AdminInner() {
   const { db, role, userId } = useMe();
   const initial = useSearchParams().get("tab") as Tab | null;
-  const [tab, setTab] = useState<Tab>(initial && ["sites", "members", "review", "settings", "privacy"].includes(initial) ? initial : "sites");
+  const [tab, setTab] = useState<Tab>(initial && TABS.includes(initial) ? initial : "sites");
+  useUrlTab(TABS, setTab, "sites");
   if (!db) return <PageSkeleton />;
   const pending = db.costEntries.filter((e) => e.status === "pending").length;
   return (

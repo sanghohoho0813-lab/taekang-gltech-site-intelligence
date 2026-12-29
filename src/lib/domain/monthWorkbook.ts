@@ -67,7 +67,9 @@ export interface MonthWorkbook {
 /** 시트의 한 열(머리글 다음 ~ 합계 줄 전) 숫자 합 */
 const colSum = (rows: string[][], col: number, until = rows.length) => rows.slice(1, until).reduce((a, r) => a + (Number(r[col]) || 0), 0);
 
-export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opts: { by?: string; now?: Date; report?: MonthCloseReport; light?: boolean } = {}): MonthWorkbook {
+export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opts: { by?: string; now?: Date; report?: MonthCloseReport; light?: boolean; slices?: Map<string, DemoDB> } = {}): MonthWorkbook {
+  // 현장마다 나눠 둔 자료가 있으면 그것으로 (D-118 · 숫자 맞추기 점검이 달마다 부를 때 빠르게)
+  const of = (id: string) => opts.slices?.get(id) ?? db;
   const r = opts.report ?? monthClose(db, month, today);
   const b = monthBounds(month);
   const from = r.from;
@@ -89,11 +91,11 @@ export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opt
   // ── 현장별 요약 — 계약·변경공사·예상이익은 그 달 말 기준 (대표 보고서 달별 보기와 같은 계산 · 점검 반영: 오늘 숫자가 지난달 파일에 들어가던 문제) ──
   const sumHead = ["현장", "현장 상태", "원 계약금액", `승인 변경공사 누계(${asOf})`, `계약금액(변경 포함·${asOf})`, "이달 기성", "이달 입금", `${asOf} 미수`, "이달 원가(확정)", "공무 확인 대기 원가", "이달 승인 변경공사", `${asOf} 예상이익`, "이달 예상이익 변화", "지금 예상이익(참고)"];
   const coApprovedBy = (siteId: string, day: string) =>
-    db.changeOrders.filter((c) => c.siteId === siteId && c.status === "approved" && c.decidedAt && kst(c.decidedAt) <= day).reduce((a, c) => a + (c.approvedAmount ?? c.amount), 0);
+    of(siteId).changeOrders.filter((c) => c.siteId === siteId && c.status === "approved" && c.decidedAt && kst(c.decidedAt) <= day).reduce((a, c) => a + (c.approvedAmount ?? c.amount), 0);
   const sumRows = r.money.map((m) => {
-    const f = siteFinancials(db, m.site.id);
+    const f = siteFinancials(of(m.site.id), m.site.id);
     const p = r.profit.find((x) => x.site.id === m.site.id);
-    const after = r.ended ? profitEvents(db, m.site.id, nextDay(to), today).reduce((a, e) => a + e.amount, 0) : 0;
+    const after = r.ended ? profitEvents(of(m.site.id), m.site.id, nextDay(to), today).reduce((a, e) => a + e.amount, 0) : 0;
     const coEnd = coApprovedBy(m.site.id, to);
     return [m.site.shortName || m.site.name, SITE_STATUS[m.site.status] ?? m.site.status, n(f.contractAmount), n(coEnd), n(f.contractAmount + coEnd), n(m.billed), n(m.received), n(m.outstandingAtEnd), n(m.costTotal), n(m.pending.amount), n(m.changeApproved), n(f.expectedProfit - after), n(p?.net ?? 0), n(f.expectedProfit)];
   });
@@ -124,6 +126,7 @@ export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opt
   // ── 월말 미수 (월말까지 확정 기성 누계 − 월말까지 입금 누계 − 월말까지 발주처 공제 · D-89) ──
   //    열 순서는 그대로(파일 다시 읽기 대조가 4번째 열을 본다) — 공제·유보금은 뒤에 붙인다
   const arRows = r.money.map((m) => {
+    const db = of(m.site.id);
     const billed = db.billings.filter((x) => x.siteId === m.site.id && x.status === "confirmed" && x.billedDate <= to).reduce((a, x) => a + x.amount, 0);
     const recv = db.payments.filter((x) => x.siteId === m.site.id && x.receivedDate <= to).reduce((a, x) => a + x.amount, 0);
     const ded = deductedTotal(db, m.site.id, to);

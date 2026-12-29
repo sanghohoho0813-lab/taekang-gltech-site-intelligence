@@ -17,6 +17,7 @@ import { EasyReport } from "@/components/easy/EasyReport";
 import { stagePlan } from "@/lib/domain/schedule";
 import { todayIso } from "@/lib/domain/format";
 import { coBoard, coRow, coStageText } from "@/lib/domain/changeOrders";
+import { useUrlTab } from "@/lib/browser/urlTab";
 import { useFrameCommand } from "@/components/device/frameCommands";
 import { CostEntryList } from "@/components/domain/CostEntryList";
 import { MaterialTab } from "@/components/admin/MaterialTab";
@@ -48,10 +49,7 @@ export default function SiteDetailPage() {
   const [tab, setTab] = useState<Tab>("overview");
   const [sheet, setSheet] = useState(false);
   // 활동 이력·알림의 바로가기(?tab=material 등)로 들어오면 그 탭부터 (D-62)
-  useEffect(() => {
-    const t = new URLSearchParams(window.location.search).get("tab") as Tab | null;
-    if (t && TAB_IDS.includes(t)) setTab(t);
-  }, []);
+  useUrlTab(TAB_IDS, setTab, "overview");
   // 시연 모드가 모바일 Frame의 입력 시트를 열고 닫을 수 있게 (저장은 사람이 직접)
   useFrameCommand((cmd) => {
     if (cmd === "close-report") {
@@ -581,7 +579,7 @@ function ProgressTab({ db, site, f, canSeeMoney }: { db: DemoDB; site: Site; f: 
 function ReportsTab({ db, site }: { db: DemoDB; site: Site }) {
   // 엑셀로 옮긴 지난 공정 기록은 ‘공정’ 탭의 공정 진행 이력에서 본다 — 보고·사진 목록은 실제 현장 보고만 (D-71)
   const reports = db.reports.filter((r) => r.siteId === site.id && !r.importBatchId).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const older = useOlder(reports, { testId: "site-reports-older" });
+  const older = useOlder(reports, { testId: "site-reports-older", anchor: (r) => `report-${r.id}` });
   return (
     <Card>
       <CardHeader title="현장 보고·사진" sub={IS_LIVE ? "현장 보고에 첨부된 사진" : "사진은 이 브라우저 DEMO 저장소에 저장된 첨부만 표시"} />
@@ -593,7 +591,7 @@ function ReportsTab({ db, site }: { db: DemoDB; site: Site }) {
             const photos = db.photos.filter((p) => r.photoIds.includes(p.id));
             const costs = db.costEntries.filter((e) => r.costEntryIds.includes(e.id));
             return (
-              <li key={r.id} className={cx("py-3", r.status === "voided" && "opacity-60", older.cls(i))} data-testid="site-report">
+              <li key={r.id} id={`report-${r.id}`} className={cx("scroll-mt-24 py-3", r.status === "voided" && "opacity-60", older.cls(i))} data-testid="site-report">
                 <p className="flex flex-wrap items-center gap-1.5 text-[0.75rem] text-ink-3">
                   {fmtDate(r.reportDate)} · {userLabel(db, r.createdBy)} · {fmtRelative(r.createdAt)}
                   {r.status === "voided" && <Badge>되돌림</Badge>}
