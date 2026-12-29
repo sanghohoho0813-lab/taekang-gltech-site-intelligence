@@ -12,6 +12,7 @@ import type { DemoDB, PartnerFeedItem, ReportShare, Site, SitePhoto } from "./ty
 import { PARTNER_FEED_KEEP_DAYS, partnerMonthly, partnerProgressFeed, photoWithdrawn, replyPhotoIds, type PartnerMonthly } from "./partnerFeed";
 import { completionReport, type CompletionReport } from "./completion";
 import { warrantyClientLine } from "./warranty";
+import { clientDocName } from "./collections";
 import { fmtDate, todayIso } from "./format";
 import { hex, sha256, utf8 } from "./hmac";
 
@@ -180,7 +181,8 @@ export function completionDocFrom(db: Pick<DemoDB, "company" | "settings">, r: C
     company: db.company.name,
     siteName: site.name,
     siteShort: site.shortName,
-    clientName: site.clientName,
+    // 밖으로 나가는 보고서다 — ‘· 직발주’ 같은 우리끼리 구분은 뺀다 (D-113)
+    clientName: clientDocName(site.clientName ?? ""),
     workType: site.workType,
     region: site.region,
     startDate: site.startDate,

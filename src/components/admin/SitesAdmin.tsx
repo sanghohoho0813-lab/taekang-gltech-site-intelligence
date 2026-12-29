@@ -213,7 +213,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
             <input id="sf-short" className={inputCls} value={f.shortName} onChange={set("shortName")} />
           </Field>
           <Field label="원청·발주처" htmlFor="sf-client" required error={errors.clientName}>
-            <input id="sf-client" className={inputCls} value={f.clientName} onChange={set("clientName")} placeholder="예) ○○건설(주) · 원청" />
+            <input id="sf-client" className={inputCls} value={f.clientName} onChange={set("clientName")} placeholder="예) ○○건설(주)" />
           </Field>
           <Field label="공종" htmlFor="sf-work">
             <input id="sf-work" className={inputCls} value={f.workType} onChange={set("workType")} />

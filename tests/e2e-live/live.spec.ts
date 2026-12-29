@@ -1608,6 +1608,52 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     }
   });
 
+  test("받을 돈(D-111 · D-112): 받기로 한 날·연락 기록이 서버에 저장 → 다시 열어도 그대로 · 거래처 내역서 남은 금액 = 미수금 · 현장소장·발주처는 403·데이터 없음 · 활동 이력에 연락 내용 없음", async ({ browser }) => {
+    const page = await login(browser, CEO.email, CEO.password);
+    const today = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);
+    const cmd = (who: Page, name: string, args: unknown) => who.request.post("/api/commands", { data: { name, args } });
+    const st = async (who: Page) => (await (await who.request.get("/api/state")).json()).db;
+    expect((await cmd(page, "addBilling", { siteId, amount: 44_000_000, billedDate: today, dueDate: today, idempotencyKey: "live-111-b" })).status()).toBe(200);
+    const bill = (await st(page)).billings.find((b: { amount: number }) => b.amount === 44_000_000);
+    expect(bill.dueDate).toBe(today);
+    // 화면에서 기록을 남기고 다시 연다
+    await page.goto("/finance");
+    const row = page.getByTestId("collect-row").filter({ hasText: "오늘 받기로 함" }).first();
+    await row.getByTestId("collect-open").click();
+    const modal = page.getByTestId("collect-modal");
+    await modal.getByLabel("연락 내용").fill("통화함 — 비밀연락내용");
+    await modal.getByTestId("collect-save").click();
+    await expect(modal).toHaveCount(0);
+    await page.reload();
+    await expect(row.getByTestId("collect-last")).toContainText("비밀연락내용");
+    const db = await st(page);
+    expect(db.billings.find((b: { id: string }) => b.id === bill.id).collect).toHaveLength(1);
+    // 잘못된 날짜는 서버가 막는다
+    expect((await cmd(page, "noteCollection", { billingId: bill.id, dueDate: "2026-02-31" })).status()).toBe(400);
+    // 내역서의 남은 금액 = 기성 − 입금 − 공제
+    const live = (xs: { siteId: string; amount: number }[]) => xs.filter((x) => x.siteId === siteId).reduce((a, x) => a + x.amount, 0);
+    const left = live(db.billings) - live(db.payments) - live((db.receivableAdjustments ?? []).filter((a: { voidedAt?: string; kind: string }) => !a.voidedAt && a.kind === "deduction"));
+    await row.getByTestId("collect-open").click();
+    await modal.getByTestId("collect-to-statement").click();
+    await expect(page.getByTestId("statement-closing")).toContainText(left.toLocaleString("ko-KR"));
+    await expect(page.getByTestId("statement-doc")).not.toContainText("비밀연락내용");
+    await expect(page.getByTestId("statement-doc")).not.toContainText("DEMO");
+    await expect(page.getByTestId("statement-to-name")).toHaveText("○○건설(주) 귀중");
+    await expect(page).toHaveTitle(/^거래처내역서_○○건설\(주\)_/);
+    // 활동 이력에는 ‘기록했다’만
+    expect(JSON.stringify(db.activityLogs)).not.toContain("비밀연락내용");
+    const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
+    const partner = await login(browser, PARTNER.email, PARTNER.password, { width: 390, height: 844 });
+    for (const who of [field, partner]) {
+      expect((await cmd(who, "noteCollection", { billingId: bill.id, note: "x" })).status()).toBe(403);
+      expect(JSON.stringify(await st(who))).not.toContain("비밀연락내용");
+      await who.goto("/finance/statement");
+      await expect(who.getByTestId("statement-doc")).toHaveCount(0);
+    }
+    // 뒤 시험에 남지 않게 되돌린다
+    expect((await cmd(page, "voidMoneyRecord", { kind: "billing", id: bill.id, reason: "시험 정리" })).status()).toBe(200);
+  });
+
   test("회원가입 승인(D-90): 로그인 화면 → 가입 신청 → 로그인하면 ‘승인 대기’ → 대표 권한이 승인(역할·현장) → 로그인 · 다른 신청은 승인 안 함 → 로그인 막힘 · 일시 정지하면 바로 끊김 · 승인 담당이 아니면 403", async ({ browser }) => {
     // 1) 로그인 없는 휴대폰에서 신청
     const ctx = await browser.newContext({ viewport: { width: 390, height: 844 } });

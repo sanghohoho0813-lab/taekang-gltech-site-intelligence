@@ -2,7 +2,7 @@
 
 /**
  * 거래처 내역서 (D-112) — 기성·입금·공제를 날짜순으로, 남은 금액까지 한 장. 본사가 인쇄·PDF·엑셀로 거래처에 보낸다.
- * 거래처에 나가는 문서라 메모·연락 기록·이익·약속일은 없다 (계산과 싣는 것: lib/domain/clientLedger).
+ * 거래처에 나가는 문서라 메모·연락 기록·이익·기성의 받기로 한 날은 없다 (계산과 싣는 것: lib/domain/clientLedger).
  */
 import Link from "next/link";
 import { Suspense, useMemo, useState } from "react";
@@ -10,7 +10,9 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, FileSpreadsheet, Lock, Printer } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { XLSX_MIME, downloadBytes } from "@/lib/browser/download";
-import { clientLedger, ledgerClients, ledgerWorkbook, type ClientLedger, type LedgerLine } from "@/lib/domain/clientLedger";
+import { useDocTitle } from "@/lib/browser/docTitle";
+import { CENTS, centsNote, clientLedger, ledgerClients, ledgerTitle, ledgerWorkbook, type ClientLedger, type LedgerLine } from "@/lib/domain/clientLedger";
+import { clientAddress, similarClients } from "@/lib/domain/collections";
 import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
 import { writeXlsx } from "@/lib/domain/xlsx";
 import { IS_LIVE } from "@/lib/mode";
@@ -41,13 +43,15 @@ function Statement() {
   const clients = useMemo(() => (db ? ledgerClients(db, today) : []), [db, today]);
   const asked = params.get("client") ?? "";
   const client = clients.find((c) => c.key === asked) ?? clients[0];
-  const okDay = (v: string | null) => (v && DAY.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00Z`)) ? v : "");
+  // 없는 날짜(2월 30일)는 받지 않는다 — 이월과 기간에 두 번 세어질 수 있다
+  const okDay = (v: string | null) => (v && DAY.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00Z`)) && new Date(`${v}T00:00:00Z`).toISOString().slice(0, 10) === v ? v : "");
   // 끝 날짜는 오늘까지 · 시작이 끝보다 늦으면 처음부터
   const to = [okDay(params.get("to")) || today, today].sort()[0];
   const first = client ? (client.since < to ? client.since : to) : today;
   const fromQ = okDay(params.get("from"));
   const from = fromQ && fromQ <= to ? fromQ : first;
   const l = useMemo(() => (db && client ? clientLedger(db, client.key, from, to) : null), [db, client, from, to]);
+  useDocTitle(l && (role === "ceo" || role === "manager") ? ledgerTitle(l) : null);
   if (!db) return <PageSkeleton />;
   if (role !== "ceo" && role !== "manager")
     return (
@@ -65,11 +69,13 @@ function Statement() {
     const next = new URLSearchParams();
     next.set("client", o.client ?? client.key);
     const f = o.from ?? (o.client ? "" : fromQ);
-    const t = o.to ?? (okDay(params.get("to")) || "");
+    // 거래처를 바꾸면 기간도 처음부터 오늘까지 — 앞 거래처에서 고른 끝 날짜가 남아 ‘남은 금액 0’으로 보이지 않게
+    const t = o.to ?? (o.client ? "" : okDay(params.get("to")));
     if (f) next.set("from", f);
     if (t && t !== today) next.set("to", t);
     router.replace(`/finance/statement?${next}`, { scroll: false });
   };
+  const alike = similarClients(db.sites).find((g) => g.includes(client.key));
   const year = Number(today.slice(0, 4));
   const presets: [string, string, string][] = [
     ["처음부터", "", today],
@@ -80,7 +86,7 @@ function Statement() {
     const f = ledgerWorkbook(db, l);
     if (!f.ok) return toast.push({ tone: "err", title: "엑셀 숫자가 화면과 다릅니다 — 보내지 말고 개발 담당에게 알려 주세요" });
     downloadBytes(f.filename, writeXlsx(f.sheets), XLSX_MIME);
-    toast.push({ tone: "ok", title: "거래처 내역서 엑셀을 내려받았습니다", desc: `남은 금액 ${won(l.closing)} — 화면과 같음` });
+    toast.push({ tone: "ok", title: "거래처 내역서 엑셀을 내려받았습니다", desc: `${l.closing < 0 && !l.settled ? `기성보다 더 받은 금액 ${won(-l.closing)}` : `남은 금액 ${won(l.settled ? 0 : l.closing)}`} — 화면과 같음` });
   };
   return (
     <div className="bg-[#F6F5F3] print:bg-white" data-testid="statement">
@@ -114,7 +120,7 @@ function Statement() {
               <select className={cx(inputCls, "mt-1")} value={client.key} onChange={(e) => go({ client: e.target.value })} data-testid="statement-client">
                 {clients.map((c) => (
                   <option key={c.key} value={c.key}>
-                    {c.key} — {c.left > 0 ? `남은 돈 ${fmtMan(c.left)}` : c.left < 0 ? `더 받음 ${fmtMan(-c.left)}` : "다 받음"}
+                    {c.key} — {c.left > CENTS ? `남은 돈 ${fmtMan(c.left)}` : c.left < -CENTS ? `더 받음 ${fmtMan(-c.left)}` : "다 받음"}
                   </option>
                 ))}
               </select>
@@ -142,6 +148,13 @@ function Statement() {
               잔액 확인 서명란 넣기
             </label>
           </div>
+          {/* 이름을 조금 다르게 적은 현장은 빠져 있을 수 있다 — 반쪽 내역서를 보내지 않게 (D-113) */}
+          {alike && (
+            <p className="mt-3 rounded-xl bg-warn-bg px-3.5 py-2 text-[0.84rem] font-semibold text-ink-2" data-testid="statement-alike">
+              이름이 비슷한 거래처가 있습니다: {alike.filter((n) => n !== client.key).join(" · ")}. 같은 회사라면 이 내역서에 그 현장이 빠져 있습니다 —{" "}
+              <Link href="/admin" className="underline underline-offset-2">운영 관리 → 현장</Link>에서 원청·발주처 이름을 똑같이 맞추세요.
+            </p>
+          )}
           <p className="mt-3 text-[0.78rem] text-ink-3">
             거래처에 보내는 문서입니다. 연락 기록·메모·이익은 넣지 않습니다. 보내기 전에 기성·입금이 빠짐없이 들어갔는지 확인하세요.
             {db.settings?.publicPhone ? <> 전화번호 <b className="num text-ink-2">{db.settings.publicPhone}</b>이 문서에 나갑니다 — 다르면 <Link href="/settings" className="font-semibold underline underline-offset-2">설정</Link>에서 고치세요.</> : null}
@@ -154,7 +167,12 @@ function Statement() {
 }
 
 function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; company: string; phone?: string; today: string; sign: boolean }) {
-  const over = l.closing < 0;
+  const over = l.closing < 0 && !l.settled;
+  const left = l.settled ? 0 : Math.abs(l.closing);
+  const leftSub = [
+    l.closingWithVat !== undefined && !over && left > 0 ? `부가세 포함 ${num(l.closingWithVat)}` : "",
+    l.opening > 0 && !over && left > 0 ? `기간 전 남은 금액 ${num(l.opening)} 포함` : "",
+  ].filter(Boolean);
   const four = l.retentionNotDue > 0 && !over;
   return (
     <article className="@container rounded-2xl border border-line bg-surface p-5 shadow-card print:rounded-none print:border-0 print:p-0 print:shadow-none sm:p-8" data-testid="statement-doc">
@@ -167,7 +185,7 @@ function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; compan
           </div>
         </div>
         <div className="w-full min-w-0 text-[0.85rem] sm:w-auto sm:max-w-[60%] sm:text-right print:w-auto print:max-w-[60%] print:text-right">
-          <p className="font-bold [overflow-wrap:anywhere]" data-testid="statement-to-name">{l.client} 귀하</p>
+          <p className="font-bold [overflow-wrap:anywhere]" data-testid="statement-to-name">{clientAddress(l.client)}</p>
           {l.sites.length === 1 && <p className="text-ink-2 [overflow-wrap:anywhere]" data-testid="statement-site">현장: {l.sites[0].name}</p>}
           <p className="num text-ink-2">
             {fmtDate(l.from)} ~ {fmtDate(l.to)}
@@ -180,10 +198,10 @@ function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; compan
       <section className={cx("mt-5 grid grid-cols-1 gap-3 min-[30rem]:grid-cols-2", four ? "@min-[760px]:grid-cols-4 print:grid-cols-4" : "@min-[600px]:grid-cols-3 print:grid-cols-3")} aria-label="요약">
         <Kpi label="기간 기성" value={num(l.billed)} />
         <Kpi label="기간 입금" value={num(l.received)} sub={l.deducted ? `공제 ${num(l.deducted)}` : undefined} />
-        <Kpi label={over ? "더 받은 금액" : `남은 금액 (${fmtDate(l.to)})`} value={num(Math.abs(l.closing))} strong testId="statement-closing" sub={l.closingWithVat !== undefined && l.closing > 0 ? `부가세 포함 ${num(l.closingWithVat)}` : undefined} />
+        <Kpi label={over ? "기성보다 더 받은 금액" : `남은 금액 (${fmtDate(l.to)})`} value={num(left)} strong testId="statement-closing" sub={leftSub.join(" · ") || undefined} />
         {four && <Kpi label="받을 날 전 유보금을 뺀 금액" value={num(l.payable)} sub={`유보금 ${num(l.retentionNotDue)}`} testId="statement-payable" />}
       </section>
-      <p className="mt-2 text-[0.76rem] text-ink-3">단위 원 · 공급가액(부가세 별도). 부가세 포함 금액은 10%를 더한 계산값입니다.</p>
+      <p className="mt-2 text-[0.76rem] text-ink-3">단위 원 · 공급가액(부가세 별도). 부가세 포함 금액은 10%로 계산한 값입니다.{over || l.lines.some((x) => x.balance < 0) ? " ‘-’는 기성보다 먼저 받은 금액입니다." : ""}{l.settled && l.closing ? ` ${centsNote(l)}` : ""}</p>
 
       <h2 className="mt-6 border-b border-line pb-1.5 text-[1.02rem] font-extrabold [break-after:avoid]">날짜순 내역</h2>
       <div className="@container">
@@ -245,7 +263,7 @@ function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; compan
 
       {l.retentions.length > 0 && (
         <section className="mt-6 [break-inside:avoid]" data-testid="statement-retention">
-          <h2 className="border-b border-line pb-1.5 text-[1.02rem] font-extrabold">유보금 (남은 금액에 들어 있음)</h2>
+          <h2 className="border-b border-line pb-1.5 text-[1.02rem] font-extrabold">유보금{l.closing >= l.retentionTotal ? " (남은 금액에 들어 있음)" : ""}</h2>
           <ul className="divide-y divide-line text-[0.86rem]">
             {l.retentions.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 py-2">
@@ -265,7 +283,12 @@ function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; compan
         {sign && (
           <div className="mt-5 rounded-xl border border-line p-4" data-testid="statement-signbox">
             <p className="font-semibold">
-              {fmtDate(l.to)} 현재 남은 금액이 {won(l.closing)}(부가세 별도)임을 확인합니다.
+              {fmtDate(l.to)} 현재{" "}
+              {over
+                ? `기성보다 ${won(left)}(부가세 별도)을 더 지급한 상태임을 확인합니다.`
+                : left > 0
+                  ? `남은 금액이 ${won(left)}(부가세 별도${l.closingWithVat !== undefined ? ` · 부가세 포함 ${won(l.closingWithVat)}` : ""})임을 확인합니다.`
+                  : "남은 금액이 없음을 확인합니다."}
             </p>
             <p className="mt-5 flex flex-wrap justify-end gap-x-8 gap-y-3">
               <span>확인일 ________년 ____월 ____일</span>

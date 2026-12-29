@@ -12,6 +12,7 @@
  *
  * 금액은 화면에 그대로 쓰는 계산 함수(siteFinancials·portfolioTotals·monthClose·profitEvents)를 불러 비교한다 — 따로 셈하지 않는다.
  */
+import { similarClients } from "./collections";
 import type { DemoDB } from "./types";
 import { portfolioTotals, siteFinancials } from "./calc";
 import { monthClose, monthCostRows, previousMonth, profitEvents, coProfitDay } from "./monthClose";
@@ -225,6 +226,14 @@ export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
     future.length + beforeStart.length
       ? { key: "dates", level: "warn", title: `오늘 이후 날짜 ${future.length}건 · 착공 전 발생일 원가 ${beforeStart.length}건`, detail: [...future, ...beforeStart.map((x) => `착공 전 ${x}`)].slice(0, 8).join(" · "), href: "/data" }
       : { key: "dates", level: "ok", title: "날짜 이상 없음 (오늘 이후 · 착공 전 원가 없음)" },
+  );
+
+  // ── warn: 이름만 조금 다른 거래처 (D-113) — 내역서와 지난 입금이 둘로 나뉜다. 같은 회사인지는 사람이 정한다 ──
+  const alike = similarClients(db.sites);
+  out.push(
+    alike.length
+      ? { key: "client-alike", level: "warn", title: `이름만 조금 다른 거래처 ${alike.length}묶음 — 같은 회사면 운영 관리 → 현장에서 원청·발주처 이름을 똑같이 맞추세요`, detail: alike.slice(0, 6).map((g) => g.join(" / ")).join(" · "), href: "/admin" }
+      : { key: "client-alike", level: "ok", title: "이름만 조금 다른 거래처 없음" },
   );
   return out;
 }

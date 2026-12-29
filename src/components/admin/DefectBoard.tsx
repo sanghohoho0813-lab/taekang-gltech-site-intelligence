@@ -139,7 +139,8 @@ function Board() {
       {/* 휴대폰에서는 숫자 카드를 빼고 바로 목록 — 숫자는 아래 보기 단추에 같이 있다 (첫 화면에 목록이 안 보이던 문제 · 점검 11차) */}
       <div className="no-print hidden grid-cols-2 gap-3 @min-[640px]:grid @min-[900px]:grid-cols-4" data-testid="defect-kpis">
         <StatCard testId="defect-kpi-open" label="진행 중" value={`${st.open}건`} sub={`확인 대기 ${st.waiting} · 끝남 ${st.confirmed}`} icon={<Hourglass size={20} />} group="growth" />
-        <button type="button" onClick={() => setView("todo")} className="press block rounded-2xl text-left" aria-label={`본사 할 일 ${st.hqTodo}건 — 목록 보기`}>
+        <button type="button" onClick={() => setView("todo")} className="press block rounded-2xl text-left">
+          <span className="sr-only">목록 보기 — </span>
           <StatCard testId="defect-kpi-todo" label="본사 할 일" value={`${st.hqTodo}건`} sub={`작업지시 보낼 것 ${st.assign} · 회신할 것 ${st.reply}${st.check ? ` · 남은 보수 확인 ${st.check}` : ""}`} icon={<Wrench size={20} />} group="ops" className="h-full" />
         </button>
         <StatCard testId="defect-kpi-overdue" label="기한 지남" value={`${st.overdue}건`} sub="발주처 희망일·작업지시 기한 기준" icon={<AlarmClock size={20} />} group="ops" />

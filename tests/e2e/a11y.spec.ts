@@ -31,10 +31,13 @@ const CASES: { role: string; width: number; routes: string[] }[] = [
   { role: "field", width: 390, routes: ["/field", "/field/report", "/field/crew", "/field/material", "/field/fix", "/field/check", "/my", "/my-actions", "/help", "/help/quick"] },
   { role: "ceo", width: 1440, routes: ["/dashboard", "/sites/site-a", "/sites/site-a?tab=material", "/daily", "/photos", "/labor", "/usage", "/data", "/audit", "/attendance", "/orders", "/schedule", "/insights", "/finance", "/report", "/close", "/settings", "/quality", "/acceptance", "/launch", "/design", "/help", "/help/quick"] },
   { role: "partner", width: 1280, routes: ["/partner", "/help"] },
+  // D-111 뒤로 새로 만든 화면과 빠져 있던 화면 · 본사 휴대폰 폭
+  { role: "manager", width: 1440, routes: ["/finance/statement", "/report?year=2026", "/payroll", "/payroll/video", "/defects", "/my-actions", "/evidence", "/sites", "/admin", "/admin?tab=settings", "/admin?tab=review", "/sites/site-a/completion", "/sites/site-a/intake", "/presentation", "/why-ax"] },
+  { role: "ceo", width: 390, routes: ["/dashboard", "/finance", "/finance/statement", "/sites/site-a", "/payroll", "/close", "/report", "/report?year=2026", "/defects", "/orders"] },
 ];
 
 for (const c of CASES) {
-  test(`접근성 (WCAG 2.1 AA) — ${c.role} 화면 ${c.routes.length}개`, async ({ page }) => {
+  test(`접근성 (WCAG 2.1 AA) — ${c.role} ${c.width}px 화면 ${c.routes.length}개`, async ({ page }) => {
     await start(page, c.role, c.width);
     const all: string[] = [];
     for (const r of c.routes) all.push(...(await scan(page, r)));

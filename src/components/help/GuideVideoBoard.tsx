@@ -209,7 +209,7 @@ export function GuideVideoBoard() {
         </div>
 
         {/* 목차 — PC는 오른쪽에 붙어 있고, 휴대폰은 영상 아래 */}
-        <section ref={tocRef} aria-label="목차" className="min-w-0 rounded-[1.35rem] border border-line bg-surface shadow-card lg:col-start-2 lg:row-start-1 lg:row-span-5 lg:self-start lg:sticky lg:top-[calc(var(--demo-bar-h)+5rem)] lg:max-h-[calc(100dvh-var(--demo-bar-h)-6rem)] lg:overflow-y-auto scroll-thin" data-testid="guide-video-toc">
+        <section ref={tocRef} tabIndex={0} aria-label="목차" className="min-w-0 rounded-[1.35rem] border border-line bg-surface shadow-card lg:col-start-2 lg:row-start-1 lg:row-span-5 lg:self-start lg:sticky lg:top-[calc(var(--demo-bar-h)+5rem)] lg:max-h-[calc(100dvh-var(--demo-bar-h)-6rem)] lg:overflow-y-auto scroll-thin" data-testid="guide-video-toc">
           <div className="flex items-center gap-2 px-4 pt-4 pb-2">
             <ListVideo size={18} className="text-theme-ink" aria-hidden />
             <h2 className="text-[1rem] font-extrabold text-ink">목차</h2>

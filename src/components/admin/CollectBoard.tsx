@@ -6,15 +6,16 @@
  */
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { CalendarClock, FileText, MessageSquarePlus } from "lucide-react";
+import { CalendarClock, Copy, FileText, MessageSquarePlus } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, cx, inputCls, useOlder } from "@/components/ui/primitives";
+import { copyText } from "@/components/admin/ShareLinks";
 import { FitNumber } from "@/components/domain/Widgets";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
 import { run } from "@/lib/data/store";
-import { COLLECT_MIN, COLLECT_NOTE_LEN, clientKey, collectRows, collectSummary, payHabits, undatedRetention, type CollectRow, type PayHabit } from "@/lib/domain/collections";
+import { COLLECT_MIN, COLLECT_NOTE_LEN, clientKey, collectMessage, collectRows, collectSummary, messageFacts, payHabits, undatedRetention, type CollectRow, type PayHabit } from "@/lib/domain/collections";
 import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import type { DemoDB, ProgressBilling, ReceivableAdjustment, Site } from "@/lib/domain/types";
@@ -135,6 +136,7 @@ export function CollectModal({ db, target, site, unpaid, habit, onClose }: { db:
   const changed = due !== start;
   const others = (target.dueDate ?? "") !== start;
   const notes = [...(target.collect ?? [])].reverse();
+  const facts = useMemo(() => messageFacts(db, target, todayIso()), [db, target]);
   const save = async () => {
     if (busy) return;
     // 날짜를 치다 만 칸은 빈 값으로 읽힌다 — ‘지움’으로 저장하지 않는다
@@ -194,6 +196,10 @@ export function CollectModal({ db, target, site, unpaid, habit, onClose }: { db:
             ))}
           </div>
         </div>
+        <MessageDraft
+          text={collectMessage({ company: db.company.name, site: site.name, since, ...facts, retention: !bill, due: due || undefined, today: todayIso() })}
+          note={facts.clear ? undefined : "이 현장은 입금이 어느 기성 것인지 기록만으로 분명하지 않아, 현장 전체의 남은 금액으로 적었습니다."}
+        />
         {clientKey(site) && (
           <Link href={`/finance/statement?${new URLSearchParams({ client: clientKey(site) })}`} className="inline-flex min-h-9 items-center gap-1.5 text-[0.82rem] font-semibold text-theme-ink underline-offset-2 hover:underline" data-testid="collect-to-statement">
             <FileText size={15} aria-hidden /> 이 거래처에 보낼 내역서 (기성·입금·잔액)
@@ -219,5 +225,48 @@ export function CollectModal({ db, target, site, unpaid, habit, onClose }: { db:
         )}
       </div>
     </Modal>
+  );
+}
+
+/** 거래처에 보낼 글 (D-113) — 눌러야 펼쳐진다. 고칠 수 있고, 복사만 한다 (앱이 보내지 않는다) */
+function MessageDraft({ text, note }: { text: string; note?: string }) {
+  const toast = useToast();
+  const [open, setOpen] = useState(false);
+  // 고친 글이 있으면 날짜를 바꿔도 덮어쓰지 않는다
+  const [edited, setEdited] = useState<string | null>(null);
+  const box = useRef<HTMLDivElement>(null);
+  const value = edited ?? text;
+  const copy = async () => {
+    const ok = await copyText(value, box.current);
+    toast.push(ok ? { tone: "ok", title: "복사했습니다", desc: "문자나 카톡에 붙여 넣어 보내세요. 보낸 뒤 ‘연락 내용’에 적어 두면 다음에 이어서 볼 수 있습니다." } : { tone: "err", title: "복사하지 못했습니다", desc: "글을 길게 눌러 직접 복사해 주세요." });
+  };
+  if (!open)
+    return (
+      <Button size="sm" icon={<Copy size={15} />} onClick={() => setOpen(true)} data-testid="collect-message-open">
+        거래처에 보낼 글 만들기
+      </Button>
+    );
+  return (
+    <div ref={box} className="rounded-xl border border-line p-3" data-testid="collect-message">
+      <Field label="거래처에 보낼 글" htmlFor="col-msg" hint="정해진 틀에 기록된 값을 넣은 글입니다. 보내기 전에 읽고 고치세요. 앱이 보내지는 않습니다">
+        {/* 글 길이만큼 늘어난다 — 끝까지 읽고 보내게. 옛 브라우저는 10줄 */}
+        <textarea id="col-msg" rows={10} className={cx(inputCls, "[field-sizing:content]")} value={value} onChange={(e) => setEdited(e.target.value)} />
+      </Field>
+      {note && (
+        <p className="mt-2 text-[0.78rem] font-semibold text-ink-2" data-testid="collect-message-note">
+          {note}
+        </p>
+      )}
+      <div className="mt-2 flex flex-wrap justify-end gap-2">
+        {edited !== null && edited !== text && (
+          <Button size="sm" onClick={() => setEdited(null)} data-testid="collect-message-reset">
+            처음 글로
+          </Button>
+        )}
+        <Button size="sm" variant="cta" icon={<Copy size={15} />} onClick={copy} disabled={!value.trim()} data-testid="collect-message-copy">
+          복사
+        </Button>
+      </div>
+    </div>
   );
 }

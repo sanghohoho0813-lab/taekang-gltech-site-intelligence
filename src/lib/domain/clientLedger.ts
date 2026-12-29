@@ -4,12 +4,15 @@
  *
  * - 남은 금액 = 기성 − 입금 − 공제 (`outstandingOn`과 같은 계산 · 같은 거래처의 현장을 모두 더함)
  * - 유보금은 남은 금액 안에 있다. 받을 날이 아직 안 된 유보금만 빼서 ‘지금 받을 금액’을 따로 적는다.
- * - 거래처에 나가는 문서다: 연락 기록·메모·공제 사유 글·이익·원가·약속일은 넣지 않는다. 종류와 금액만.
- * - 부가세를 더한 값은 계산값이다. 입금과 따로 넣은 지체상금이 있으면(부가세를 언제 받았는지 알 수 없어) 남은 금액의 부가세 환산은 내지 않는다.
+ * - 거래처에 나가는 문서다: 연락 기록·메모·공제 사유 글·이익·원가·기성의 ‘받기로 한 날’은 넣지 않는다. 종류와 금액만. (유보금의 ‘받을 예정일’은 싣는다.)
+ * - 이름 뒤의 우리끼리 구분(‘· 원청’)과 기성 차수(이 앱에서 센 것이라 거래처와 다를 수 있음)도 싣지 않는다.
+ * - 부가세 포함 남은 금액 = 기성(부가세 포함) − 통장에 들어온 금액 − 공제(지체상금은 부가세 없음). 공급가액 잔액에 10%를 더하면 나누기 끝전 때문에 1원씩 어긋난다.
+ *   입금과 따로 넣은 지체상금이 있으면(부가세를 언제 받았는지 알 수 없어) 내지 않는다.
+ * - 다 받은 거래처에 나누기 끝전 몇 원이 남아 보이지 않게, 끝전뿐이면 ‘남은 금액 없음’으로 적고 끝전을 밝힌다.
  */
-import type { DemoDB, Site } from "./types";
+import type { DemoDB, ReceivableAdjustment, Site } from "./types";
 import { shiftDate } from "./attendance";
-import { clientKey } from "./collections";
+import { clientDocName, clientKey } from "./collections";
 import { todayIso } from "./format";
 import { DEDUCTION_LABEL, activeAdjustments, bankAmountOf, outstandingOn, retentionLeft } from "./receivables";
 import type { SheetSpec } from "./xlsx";
@@ -24,7 +27,7 @@ export interface LedgerLine {
   label: string;
   /** 공급가액 (부가세 별도) — 기성은 늘고, 입금·공제는 줄어든다 */
   amount: number;
-  /** 부가세를 더한 금액 (계산값) · 공제는 없음 */
+  /** 부가세 포함 금액 (계산값 · 입금은 통장 금액) · 입금과 따로 넣은 지체상금은 없음 */
   withVat?: number;
   /** 이 줄까지 남은 금액 (공급가액) */
   balance: number;
@@ -42,6 +45,8 @@ export interface LedgerRetention {
 
 export interface ClientLedger {
   client: string;
+  /** 문서에 적을 이름 — 뒤쪽의 우리끼리 구분을 뺀 것 */
+  docName: string;
   sites: Site[];
   from: string;
   to: string;
@@ -58,8 +63,10 @@ export interface ClientLedger {
   retentionNotDue: number;
   /** 지금 받을 금액 = 남은 금액 − 받을 날이 안 된 유보금 */
   payable: number;
-  /** 남은 금액의 부가세 환산 · 낼 수 없으면 없음 */
+  /** 부가세 포함 남은 금액 · 낼 수 없으면 없음 */
   closingWithVat?: number;
+  /** 남은 것이 부가세 나누기 끝전 몇 원뿐 — 다 받은 것으로 적는다 */
+  settled: boolean;
   bySite: { site: Site; billed: number; received: number; deducted: number; left: number }[];
 }
 
@@ -72,7 +79,14 @@ export interface LedgerClient {
   since: string;
 }
 
-const vat = (v: number) => Math.round(v * 1.1);
+const vat = (v: number) => v + Math.round(v / 10);
+/** 이만큼까지는 부가세를 나누며 생긴 끝전으로 본다 (원) */
+export const CENTS = 9;
+/** 그날 살아 있던 유보금 — 나중에 ‘남은 금액 정리’로 닫은 것도 그 전 날짜의 내역서에는 그대로 (일부라도 받은 것만 · 잘못 넣어 취소한 것은 빼고) */
+const retentionsOn = (db: DemoDB, siteId: string, day: string): ReceivableAdjustment[] =>
+  (db.receivableAdjustments ?? [])
+    .filter((a) => a.siteId === siteId && a.kind === "retention" && (!a.voidedAt || ((a.released ?? []).length > 0 && todayIso(new Date(a.voidedAt)) > day)))
+    .map((a) => (a.voidedAt ? { ...a, voidedAt: undefined } : a));
 const KIND_ORDER: Record<LedgerKind, number> = { billing: 0, deduction: 1, payment: 2 };
 
 /** 돈이 오간 적이 있는 거래처 — 남은 금액이 많은 순 */
@@ -92,29 +106,31 @@ export function ledgerClients(db: DemoDB, today: string): LedgerClient[] {
 export function clientLedger(db: DemoDB, client: string, from: string, to: string): ClientLedger {
   const sites = db.sites.filter((s) => clientKey(s) === client);
   const inRange = (d: string) => d >= from && d <= to;
-  const raw: Omit<LedgerLine, "balance">[] = sites.flatMap((site) => [
+  const penalty = (a: ReceivableAdjustment) => a.deductionType === "delay_penalty";
+  const loose = (a: ReceivableAdjustment) => penalty(a) && !(a.paymentId && db.payments.some((p) => p.id === a.paymentId));
+  const raw: (Omit<LedgerLine, "balance"> & { round?: number })[] = sites.flatMap((site) => [
     ...db.billings
       .filter((b) => b.siteId === site.id && b.status === "confirmed" && inRange(b.billedDate))
-      .map((b) => ({ id: b.id, date: b.billedDate, site, kind: "billing" as const, label: b.round ? `${b.round}차 기성` : "기성", amount: b.amount, withVat: vat(b.amount) })),
+      .map((b) => ({ id: b.id, date: b.billedDate, site, kind: "billing" as const, label: "기성", amount: b.amount, withVat: vat(b.amount), round: b.round })),
     ...db.payments
       .filter((p) => p.siteId === site.id && inRange(p.receivedDate))
       .map((p) => ({ id: p.id, date: p.receivedDate, site, kind: "payment" as const, label: p.retentionId ? "유보금 입금" : "입금", amount: p.amount, withVat: bankAmountOf(db, p).bank })),
     ...activeAdjustments(db, site.id)
       .filter((a) => a.kind === "deduction" && inRange(a.date))
-      .map((a) => ({ id: a.id, date: a.date, site, kind: "deduction" as const, label: `공제 — ${DEDUCTION_LABEL[a.deductionType ?? "other"]}`, amount: a.amount })),
+      .map((a) => ({ id: a.id, date: a.date, site, kind: "deduction" as const, label: a.deductionType && a.deductionType !== "other" ? `공제 — ${DEDUCTION_LABEL[a.deductionType]}` : "공제", amount: a.amount, ...(loose(a) ? {} : { withVat: penalty(a) ? a.amount : vat(a.amount) }) })),
   ]);
-  raw.sort((a, b) => a.date.localeCompare(b.date) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.site.name.localeCompare(b.site.name, "ko") || a.label.localeCompare(b.label, "ko"));
+  raw.sort((a, b) => a.date.localeCompare(b.date) || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || a.site.name.localeCompare(b.site.name, "ko") || (a.round ?? 0) - (b.round ?? 0) || a.label.localeCompare(b.label, "ko"));
   const before = shiftDate(from, -1);
   const opening = sites.reduce((s, x) => s + outstandingOn(db, x.id, before), 0);
   let balance = opening;
-  const lines = raw.map((l) => {
+  const lines = raw.map(({ round: _round, ...l }) => {
     balance += l.kind === "billing" ? l.amount : -l.amount;
     return { ...l, balance };
   });
   const sumOf = (kind: LedgerKind, siteId?: string) => lines.reduce((s, l) => s + (l.kind === kind && (!siteId || l.site.id === siteId) ? l.amount : 0), 0);
   const retentions = sites
     .flatMap((site) =>
-      activeAdjustments(db, site.id)
+      retentionsOn(db, site.id, to)
         .map((a) => ({ a, left: retentionLeft(a, to) }))
         .filter((x) => x.left > 0)
         .map(({ a, left }): LedgerRetention => ({ id: a.id, site, date: a.date, left, dueDate: a.dueDate, due: !!a.dueDate && a.dueDate <= to })),
@@ -123,9 +139,16 @@ export function clientLedger(db: DemoDB, client: string, from: string, to: strin
   const retentionTotal = retentions.reduce((s, r) => s + r.left, 0);
   const retentionNotDue = retentions.reduce((s, r) => s + (r.due ? 0 : r.left), 0);
   const ids = new Set(sites.map((s) => s.id));
-  const loosePenalty = activeAdjustments(db).some((a) => ids.has(a.siteId) && a.kind === "deduction" && a.deductionType === "delay_penalty" && a.date <= to && !(a.paymentId && db.payments.some((p) => p.id === a.paymentId)));
+  const loosePenalty = activeAdjustments(db).some((a) => ids.has(a.siteId) && a.kind === "deduction" && a.date <= to && loose(a));
+  // 처음부터 그날까지 통장 기준으로 다시 센다 (기간 시작과 상관없음)
+  const upTo = (siteId: string, day: string) => ids.has(siteId) && day <= to;
+  const withVat =
+    db.billings.filter((b) => b.status === "confirmed" && upTo(b.siteId, b.billedDate)).reduce((s, b) => s + vat(b.amount), 0) -
+    db.payments.filter((p) => upTo(p.siteId, p.receivedDate)).reduce((s, p) => s + bankAmountOf(db, p).bank, 0) -
+    activeAdjustments(db).filter((a) => a.kind === "deduction" && upTo(a.siteId, a.date)).reduce((s, a) => s + (penalty(a) ? a.amount : vat(a.amount)), 0);
   return {
     client,
+    docName: clientDocName(client),
     sites,
     from,
     to,
@@ -139,7 +162,8 @@ export function clientLedger(db: DemoDB, client: string, from: string, to: strin
     retentionTotal,
     retentionNotDue,
     payable: Math.max(0, balance - retentionNotDue),
-    ...(loosePenalty ? {} : { closingWithVat: vat(balance) }),
+    ...(loosePenalty ? {} : { closingWithVat: withVat }),
+    settled: Math.abs(balance) <= CENTS && (loosePenalty || Math.abs(withVat) <= CENTS),
     bySite: sites
       .map((site) => ({ site, billed: sumOf("billing", site.id), received: sumOf("payment", site.id), deducted: sumOf("deduction", site.id), left: outstandingOn(db, site.id, to) }))
       .filter((s) => s.billed || s.received || s.deducted || s.left),
@@ -148,7 +172,12 @@ export function clientLedger(db: DemoDB, client: string, from: string, to: strin
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "거래처";
 const n = (v: number) => String(Math.round(v));
+/** 끝전 설명 — 화면과 엑셀에 같은 말 */
+export const centsNote = (l: Pick<ClientLedger, "closing">): string => `날짜순 내역 끝의 ${n(l.closing)}원은 부가세를 나누어 적으며 생긴 끝전이라 남은 금액으로 보지 않습니다.`;
 const KIND_LABEL: Record<LedgerKind, string> = { billing: "기성", payment: "입금", deduction: "공제" };
+
+/** 엑셀 파일 이름이자 인쇄·PDF의 이름 */
+export const ledgerTitle = (l: Pick<ClientLedger, "docName" | "to">): string => `거래처내역서_${safeName(l.docName)}_${l.to}`;
 
 export interface LedgerFile {
   filename: string;
@@ -170,7 +199,7 @@ export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date()): L
   const summary: string[][] = [
     ["거래처 내역서", ""],
     ["보내는 곳", db.company.name],
-    ["받는 곳", l.client],
+    ["받는 곳", l.docName],
     ["기간", `${l.from} ~ ${l.to}`],
     ["작성일", todayIso(now)],
     ["", ""],
@@ -178,10 +207,10 @@ export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date()): L
     ["기간 기성", n(l.billed)],
     ["기간 입금", n(l.received)],
     ["기간 공제", n(l.deducted)],
-    ["남은 금액", n(l.closing)],
-    ["그중 받을 날이 안 된 유보금", n(l.retentionNotDue)],
-    ["지금 받을 금액", n(l.payable)],
-    ...(l.closingWithVat === undefined ? [] : [["남은 금액의 부가세 포함 환산(계산)", n(l.closingWithVat)]]),
+    ...(l.closing < 0 && !l.settled ? [["기성보다 더 받은 금액", n(-l.closing)]] : [["남은 금액", l.settled ? "0" : n(l.closing)]]),
+    ...(l.closingWithVat !== undefined && l.closing > 0 && !l.settled ? [["남은 금액 (부가세 포함 · 계산)", n(l.closingWithVat)]] : []),
+    ...(l.retentionNotDue > 0 && l.closing > 0 ? [["그중 받을 날이 안 된 유보금", n(l.retentionNotDue)], ["받을 날 전 유보금을 뺀 금액", n(l.payable)]] : []),
+    ...(l.settled && l.closing ? [["끝전", centsNote(l)]] : []),
     ["", ""],
     ["알림", "금액은 공급가액(부가세 별도) 원입니다. 저희 장부 기준이며 세금계산서가 아닙니다."],
   ];
@@ -191,5 +220,5 @@ export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date()): L
     ...(l.retentions.length ? [{ name: "유보금", rows: [["뗀 날", "현장", "남은 유보금", "받을 예정일"], ...l.retentions.map((r) => [r.date, r.site.name, n(r.left), r.dueDate ?? "정하지 않음"])], header: true, widths: [12, 34, 16, 14], textCols: [1] }] : []),
   ];
   const ok = l.opening + col(4) - col(5) - col(6) === l.closing && l.closing === l.sites.reduce((s, x) => s + outstandingOn(db, x.id, l.to), 0);
-  return { filename: `거래처내역서_${safeName(l.client)}_${l.to}.xlsx`, sheets, ok };
+  return { filename: `${ledgerTitle(l)}.xlsx`, sheets, ok };
 }

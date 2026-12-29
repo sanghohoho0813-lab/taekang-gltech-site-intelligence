@@ -20,7 +20,7 @@ test("받을 돈 → 이 거래처 내역서 → 기간을 바꿔도 남은 금�
   await page.getByTestId("collect-row").filter({ hasText: "B현장" }).first().getByTestId("collect-open").click();
   await page.getByTestId("collect-to-statement").click();
   await expect(page).toHaveURL(/\/finance\/statement\?client=/);
-  await expect(page.getByTestId("statement-to-name")).toContainText("가상 건축주 B(주) · 직발주");
+  await expect(page.getByTestId("statement-to-name")).toHaveText("가상 건축주 B(주) 귀중");
   await expect(page.getByTestId("statement-closing")).toContainText("150,000,000");
   await expect(page.getByTestId("statement-line")).toHaveCount(5);
   await expect(page.getByTestId("statement-line").last()).toContainText("150,000,000");
@@ -74,3 +74,34 @@ for (const [w, font] of [[360, "md"], [360, "xl"], [430, "md"], [820, "md"]] as 
     expect(await noOverflow(page)).toBe(true);
   });
 }
+
+test("내역서: 없는 날짜는 받지 않고, 거래처를 바꾸면 기간도 새로 · 먼저 받은 돈은 음수로 적지 않는다 · 탭 이름이 PDF 이름", async ({ page }) => {
+  await start(page);
+  await page.goto("/finance/statement?from=2026-02-30");
+  await expect(page.getByTestId("statement-from")).not.toHaveValue("2026-02-30");
+  await expect(page).toHaveTitle(/^거래처내역서_.+_2026-11-04$/);
+  const names = await page.getByTestId("statement-client").locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
+  await page.getByTestId("statement-to").fill("2026-08-15");
+  await expect(page).toHaveURL(/to=2026-08-15/);
+  await page.getByTestId("statement-client").selectOption(names[1]);
+  await expect(page).not.toHaveURL(/to=/);
+  await expect(page.getByTestId("statement-doc")).not.toContainText(/원청|직발주/);
+  // 청구 전에 먼저 받은 돈
+  await page.evaluate(() => {
+    for (const k of Object.keys(localStorage)) {
+      let raw;
+      try { raw = JSON.parse(localStorage[k]); } catch { continue; }
+      const db = raw?.sites && raw?.billings ? raw : raw?.db;
+      if (!db?.sites) continue;
+      db.billings = [{ id: "b", siteId: "site-a", round: 1, amount: 100000000, billedDate: "2026-11-01", status: "confirmed" }];
+      db.payments = [{ id: "p", siteId: "site-a", amount: 40000000, receivedDate: "2026-10-20" }];
+      db.receivableAdjustments = [];
+      localStorage[k] = JSON.stringify(raw);
+    }
+  });
+  await page.goto("/finance/statement?to=2026-10-31");
+  await expect(page.getByTestId("statement-closing")).toContainText("기성보다 더 받은 금액");
+  await expect(page.getByTestId("statement-closing")).toContainText("40,000,000");
+  await page.getByTestId("statement-sign").check();
+  await expect(page.getByTestId("statement-signbox")).toContainText("기성보다 40,000,000원(부가세 별도)을 더 지급한 상태임을 확인합니다");
+});

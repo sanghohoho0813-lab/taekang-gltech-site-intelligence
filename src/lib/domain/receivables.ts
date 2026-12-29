@@ -74,5 +74,9 @@ export function vatExcludedPayment(bank: number, delayPenalty = 0): number {
 /** 이 입금이 통장에 찍혔을 금액 (부가세 포함 · 계산) — 위 규칙의 거꾸로: 1.1 × 입금 + 0.1 × 함께 뗀 지체상금 (D-110) */
 export function bankAmountOf(db: Pick<DemoDB, "receivableAdjustments">, p: { id: string; amount: number }): { bank: number; penalty: number } {
   const penalty = (db.receivableAdjustments ?? []).filter((a) => a.paymentId === p.id && !a.voidedAt && a.kind === "deduction" && a.deductionType === "delay_penalty").reduce((a, x) => a + x.amount, 0);
-  return { bank: p.amount + Math.round((p.amount + penalty) / 10), penalty };
+  // 딱 반(0.5원)이면 두 금액이 모두 될 수 있다 — 통장에는 끝이 0인 금액이 찍히므로 그쪽으로 (1,600만이 16,000,001로 적히던 것 · D-113)
+  const tenths = p.amount * 11 + penalty;
+  const low = Math.floor(tenths / 10);
+  const rest = tenths - low * 10;
+  return { bank: rest < 5 || (rest === 5 && low % 10 === 0) ? low : low + 1, penalty };
 }
