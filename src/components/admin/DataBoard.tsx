@@ -400,6 +400,8 @@ function BatchList() {
   if (!db) return null;
   const list = (db.importBatches ?? []).slice(0, 12);
   if (!list.length) return null;
+  // 가져온 기성에 그 뒤 적은 받기로 한 날·연락 기록 (D-111)
+  const noted = (batchId: string) => db.billings.filter((x) => x.importBatchId === batchId && (x.dueDate || x.collect?.length)).length;
   const undo = async (id: string) => {
     setBusy(true);
     try {
@@ -435,7 +437,7 @@ function BatchList() {
                 confirm === b.id ? (
                   // 무엇이 지워지는지 말하고, ‘취소’ 두 뜻(창 닫기·지우기)이 섞이지 않게 (D-71 점검 반영)
                   <span className="flex basis-full flex-wrap items-center justify-end gap-1.5 @min-[560px]:basis-auto" data-testid="import-undo-ask">
-                    <span className="text-[0.78rem] font-semibold text-err">{IMPORT_SPECS[b.kind].title} {b.count}건을 되돌릴까요?{b.kind === "progress" ? " 공정 진행 이력·공사일보·발주처 보고서에서 빠집니다." : ""}</span>
+                    <span className="text-[0.78rem] font-semibold text-err">{IMPORT_SPECS[b.kind].title} {b.count}건을 되돌릴까요?{b.kind === "progress" ? " 공정 진행 이력·공사일보·발주처 보고서에서 빠집니다." : ""}{b.kind === "billing" && noted(b.id) ? ` 그중 기성 ${noted(b.id)}건에 적어 둔 받기로 한 날·연락 기록도 함께 사라집니다.` : ""}</span>
                     <Button size="sm" variant="ghost" onClick={() => setConfirm(null)} className="[@media(pointer:coarse)]:min-h-11">
                       그대로 두기
                     </Button>

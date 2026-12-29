@@ -2,6 +2,7 @@
  * 본사 처리 대기 목록 (대시보드 ‘처리 대기’와 아침 알림이 같은 계산을 쓴다 · D-72)
  * 계약 모듈 05: 보고 미처리·근태 예외·작업지시 지연·인건비 불일치·고객 요청
  */
+import { collectDue } from "./collections";
 import type { DemoDB } from "./types";
 import { laborAttentionCount } from "./labor";
 import { shiftDate } from "./attendance";
@@ -27,7 +28,7 @@ export function backupDue(db: Pick<DemoDB, "backup" | "sites">, today: string): 
   return days >= BACKUP_REMIND_DAYS ? { days } : null;
 }
 
-export type PendingKey = "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity" | "pace" | "pace-stale";
+export type PendingKey = "collect" | "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity" | "pace" | "pace-stale";
 export interface PendingItem {
   key: PendingKey;
   label: string;
@@ -39,7 +40,7 @@ export interface PendingItem {
  * 보이는 순서 (D-110) — 오늘 사람이 기다리는 일을 앞에, 달마다·주마다 하는 일은 뒤에.
  * 휴대폰은 앞의 4가지만 펼쳐 보여, 연초처럼 백업·마감·명세서가 겹치면 기한 지난 작업지시와 고객 요청이 접힌 곳에 숨던 문제.
  */
-const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "backup", "warranty", "feedback", "ready"];
+const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "collect", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "backup", "warranty", "feedback", "ready"];
 const rank = (k: PendingKey) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
 
 /** role: 대표 확인 대기는 대표 화면에만 (공무 합계를 부풀리지 않게 · D-82 점검). 없으면(아침 알림 등) 모두 */
@@ -90,6 +91,8 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     // 발주처가 이미 ‘확인 완료’한 하자의 작업지시는 하자보수 할 일에서 빠지므로 여기서 센다 — 어디에도 안 잡히던 문제 (D-78 첫 달 리허설)
     { key: "wo-done", label: "완료 확인할 작업지시", n: wos.filter((w) => w.status === "done" && (!w.sourcePartnerRequestId || !!db.partnerRequests.find((r) => r.id === w.sourcePartnerRequestId)?.confirmedAt)).length, href: "/orders" },
     { key: "wo-late", label: "기한 지난·미접수 작업지시", n: wos.filter((w) => !["done", "confirmed"].includes(w.status) && ((w.dueDate && w.dueDate < today) || w.status === "sent")).length, href: "/orders" },
+    // 받을 돈 (D-111) — 발주처와 정한 ‘받기로 한 날’이 오늘이거나 지났는데 다 들어오지 않은 기성·유보금
+    { key: "collect", label: "받기로 한 날이 된 돈 (오늘 · 지남)", n: collectDue(db, today).length, href: "/finance#collect" },
     // 변경공사 (D-84) — 발주처에 확인할 날이 됐거나 날이 없음 · 청구 검토로 7일 넘게 머묾 · 반려 뒤 다시 청구할지 안 정함
     { key: "co", label: "변경공사 챙길 것 (발주처 확인할 날 · 미발송 7일 넘음 · 반려 뒤 결정)", n: coAttentionCount(db, today), href: "/finance#co-board" },
     { key: "partner", label: "회신 안 한 고객 요청 (견적·주문 등)", n: db.partnerRequests.filter((r) => r.status !== "answered" && r.type !== "defect").length, href: "/insights#requests" },

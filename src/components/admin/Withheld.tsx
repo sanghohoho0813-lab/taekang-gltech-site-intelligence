@@ -12,6 +12,7 @@ import { useState } from "react";
 import { ChevronDown, HandCoins, Undo2, XCircle } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
+import { CollectModal } from "@/components/admin/CollectBoard";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
@@ -92,6 +93,13 @@ function VoidMoneyModal({ db, kind, rec, onClose }: { db: DemoDB; kind: "billing
       }
     >
       <div className="space-y-3 text-[0.88rem]">
+        {kind === "billing" && ((rec as ProgressBilling).dueDate || (rec as ProgressBilling).collect?.length) && (
+          <Notice tone="warn">
+            <span data-testid="void-collect">
+              이 기성에 적어 둔 {[(rec as ProgressBilling).dueDate ? `받기로 한 날(${fmtDate((rec as ProgressBilling).dueDate!)})` : "", (rec as ProgressBilling).collect?.length ? `연락 기록 ${(rec as ProgressBilling).collect!.length}건` : ""].filter(Boolean).join("과 ")}도 함께 빠집니다. 바른 금액으로 다시 넣을 때 ‘받기로 한 날’도 적어 주세요.
+            </span>
+          </Notice>
+        )}
         <p>잘못 넣은 {kind === "billing" ? "기성" : "입금"}을 숫자에서 뺍니다. 기록은 지우지 않고 ‘취소한 기록’에 누가·언제·왜와 함께 남습니다. 금액이 틀렸으면 취소한 뒤 바른 금액으로 다시 넣으세요.</p>
         {later.length > 0 && (
           <p className="text-[0.8rem] font-semibold text-warn" data-testid="money-void-renumber">
@@ -337,6 +345,8 @@ export function WithheldCard({ db }: { db: DemoDB }) {
   const [adding, setAdding] = useState(false);
   const [release, setRelease] = useState<ReceivableAdjustment | null>(null);
   const [voiding, setVoiding] = useState<ReceivableAdjustment | null>(null);
+  // 받을 날을 적거나 미룬다 (D-111) — 전에는 취소하고 다시 넣어야 했다
+  const [dating, setDating] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
   const all = db.receivableAdjustments ?? [];
   const live = all.filter((a) => !a.voidedAt);
@@ -381,9 +391,12 @@ export function WithheldCard({ db }: { db: DemoDB }) {
                     {(a.released ?? []).length > 0 && <span className="text-ink-3"> · 받음 {fmtMan((a.released ?? []).reduce((s, x) => s + x.amount, 0))}</span>}
                   </span>
                   <b className="num shrink-0">{fmtMan(left)}</b>
-                  <span className="flex shrink-0 gap-1">
+                  <span className="flex flex-wrap gap-1">
                     <Button size="sm" variant="soft" onClick={() => setRelease(a)} data-testid="withheld-release">
                       받음
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setDating(a.id)} data-testid="withheld-due">
+                      {a.dueDate ? "받을 날 바꾸기" : "받을 날 정하기"}
                     </Button>
                     <Button size="sm" variant="ghost" icon={<Undo2 size={14} />} onClick={() => setVoiding(a)} data-testid="withheld-void">
                       {(a.released ?? []).length ? "남은 금액 정리" : "취소"}
@@ -417,6 +430,11 @@ export function WithheldCard({ db }: { db: DemoDB }) {
           </ul>
         </section>
       )}
+      {(() => {
+        const a = open.find((x) => x.id === dating);
+        const site = a && db.sites.find((s) => s.id === a.siteId);
+        return a && site ? <CollectModal db={db} target={a} site={site} unpaid={retentionLeft(a)} onClose={() => setDating(null)} /> : null;
+      })()}
       {done.length > 0 && (
         <div className="border-t border-line px-5 pb-3 pt-2">
           <button type="button" className="inline-flex items-center gap-1 text-[0.8rem] font-semibold text-ink-2" onClick={() => setShowDone((v) => !v)} aria-expanded={showDone} data-testid="withheld-done-toggle">

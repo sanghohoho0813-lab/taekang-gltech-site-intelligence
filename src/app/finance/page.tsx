@@ -18,6 +18,7 @@ import type { DemoDB } from "@/lib/domain/types";
 import { IS_LIVE } from "@/lib/mode";
 import { ClosedMonthHint } from "@/components/domain/ClosedMonthHint";
 import { ChangeOrderBoard } from "@/components/admin/ChangeOrderBoard";
+import { CollectBoard } from "@/components/admin/CollectBoard";
 import { EMPTY_WITHHELD, VoidMoneyButton, VoidedList, WithheldCard, WithheldFields, vatExcluded, withheldArgs, withheldBlocked, type WithheldValue } from "@/components/admin/Withheld";
 
 export default function FinancePage() {
@@ -71,6 +72,9 @@ export default function FinancePage() {
           group="growth"
         />
       </div>
+
+      {/* 받을 돈 챙기기 (D-111) — 받기로 한 날이 지난 것부터 */}
+      <CollectBoard db={db} />
 
       {/* 표/카드 전환은 카드 폭 기준 — 1280px 화면(150% 배율)에서 표 오른쪽 열이 잘리던 문제 (D-67 점검 반영) */}
       <Card className="@container">
@@ -200,7 +204,7 @@ function BillingHistory({ db }: { db: DemoDB }) {
       <ul className="divide-y divide-line px-5 pb-3 text-[0.84rem]">
         {rows.map((b, i) => (
           <li key={b.id} className={cx("flex items-center justify-between gap-2 py-1", older.cls(i))} data-testid="billing-row">
-            <span>
+            <span className="min-w-0">
               <b>{db.sites.find((s) => s.id === b.siteId)?.shortName}</b> {b.round ? `${b.round}차` : "이관"} <span className="text-ink-3">{fmtDate(b.billedDate)}</span>
               {b.createdAt && <span className="block text-[0.72rem] text-ink-3">입력 {fmtDateTime(b.createdAt)} {userLabel(db, b.createdBy)}</span>}
             </span>
@@ -229,7 +233,7 @@ function PaymentHistory({ db }: { db: DemoDB }) {
           const w = (db.receivableAdjustments ?? []).find((a) => a.paymentId === p.id && !a.voidedAt);
           return (
             <li key={p.id} className={cx("flex items-center justify-between gap-2 py-1", older.cls(i))} data-testid="payment-row">
-              <span>
+              <span className="min-w-0">
                 <b>{db.sites.find((s) => s.id === p.siteId)?.shortName}</b> <span className="text-ink-3">{fmtDate(p.receivedDate)}</span>
                 {p.retentionId && <span className="text-ink-3"> · 유보금 받음</span>}
                 {w && <span className="text-ink-3"> · {w.kind === "retention" ? "유보금" : "공제"} {fmtMan(w.amount)} 떼고 받음</span>}
@@ -255,6 +259,7 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
   const [siteId, setSiteId] = useState(db.sites[0]?.id ?? "");
   const [amountText, setAmountText] = useState("");
   const [date, setDate] = useState(todayIso());
+  const [due, setDue] = useState("");
   const [key] = useState(() => uid("idem"));
   const [err, setErr] = useState("");
   const [fields, setFields] = useState<Record<string, string>>({});
@@ -284,7 +289,7 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
             onClick={async () => {
               try {
                 const w = kind === "payment" ? withheldArgs(withheld) : undefined;
-                if (kind === "billing") await run("addBilling", { siteId, amount, billedDate: date, idempotencyKey: key });
+                if (kind === "billing") await run("addBilling", { siteId, amount, billedDate: date, ...(due ? { dueDate: due } : {}), idempotencyKey: key });
                 else await run("addPayment", { siteId, amount, receivedDate: date, ...(w ? { withheld: w } : {}), idempotencyKey: key });
                 toast.push({ tone: "ok", title: kind === "billing" ? "기성청구를 등록했습니다" : "입금을 등록했습니다", desc: `${db.sites.find((s) => s.id === siteId)?.shortName} ${fmtMan(amount)}${w ? ` · ${w.kind === "retention" ? "유보금" : "공제"} ${fmtMan(w.amount)}` : ""}` });
                 onClose();
@@ -346,6 +351,11 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
         <Field label={kind === "billing" ? "청구일" : "입금일"} htmlFor="m-date">
           <input id="m-date" type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
+        {kind === "billing" && (
+          <Field label="받기로 한 날 (선택)" htmlFor="m-due" error={fields.dueDate} hint="발주처와 정했으면 적으세요. 그날이 되면 ‘처리 대기’에 나옵니다">
+            <input id="m-due" type="date" min={date} className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} />
+          </Field>
+        )}
         {/* 누계 기성이 계약(승인 변경 포함)을 넘으면 알린다 — 판교 104%가 아무 표시 없이 들어가던 문제 (D-82 대표 점검) */}
         {kind === "billing" && amount > 0 && (() => {
           const billed = db.billings.filter((b) => b.siteId === siteId && b.status === "confirmed").reduce((a, b) => a + b.amount, 0) + amount;

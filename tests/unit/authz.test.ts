@@ -54,6 +54,8 @@ describe("권한 매트릭스 — 모든 명령 × 역할", () => {
         "addChangeOrderEvidence", "removeChangeOrderEvidence", "updateChangeOrderEvidence",
         // 기성·입금 취소 · 유보금·공제 (D-89) — 본사만
         "voidMoneyRecord", "addReceivableAdjustment", "voidReceivableAdjustment", "releaseRetention",
+        // 받을 돈 — 받기로 한 날·연락 기록 (D-111) — 본사만
+        "noteCollection",
         // 노무비 지급명세서 (D-98) — 본사만
         "importLaborStatement", "removeLaborStatement",
         // 노무비 속도 그대로 두기·다시 알리기 (D-101) — 본사만

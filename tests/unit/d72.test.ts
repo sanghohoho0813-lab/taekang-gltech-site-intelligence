@@ -90,7 +90,7 @@ describe("아침 알림 — 매일 점검", () => {
 
   it("할 일이 없으면 보내지 않지만, 확인한 날은 남긴다 (다시 계산하지 않게)", () => {
     const db = createSeed(NOW);
-    const quiet: DemoDB = { ...db, attendance: [], crewChecks: [], reports: db.reports.map((r) => ({ ...r, review: r.review ?? { status: "confirmed" as const, at: NOW.toISOString(), by: "u-manager" } })), workOrders: [], attendanceRequests: [], partnerRequests: [] };
+    const quiet: DemoDB = { ...db, billings: db.billings.map((b) => ({ ...b, dueDate: undefined })), attendance: [], crewChecks: [], reports: db.reports.map((r) => ({ ...r, review: r.review ?? { status: "confirmed" as const, at: NOW.toISOString(), by: "u-manager" } })), workOrders: [], attendanceRequests: [], partnerRequests: [] };
     const r = runDailyChecks(quiet, NOW, false);
     expect(r.notices.filter((n) => n.tag.startsWith("brief"))).toEqual([]);
     expect(r.brief).toEqual({ hq: 0, field: 0 });

@@ -32,6 +32,7 @@ import { siteFinancials, type SiteFinancials } from "@/lib/domain/calc";
 import { ACTION_STATUS_LABEL, CATEGORY_LABEL, COST_CATEGORIES, PARTNER_STATUS_LABEL, PARTNER_TYPE_LABEL, REASON_LABEL } from "@/lib/domain/labels";
 import { fmtEok, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
 import { shiftDate } from "@/lib/domain/attendance";
+import { collectDueError } from "@/lib/domain/collections";
 import { DECISION_METHOD } from "@/lib/domain/risk";
 import { uid } from "@/lib/domain/ids";
 import { APPROVAL_BASIS_LABEL, coByEntry, followUpError, pushCoLog } from "@/lib/domain/changeOrders";
@@ -1086,10 +1087,14 @@ export function setChangeOrderStatus(db0: DemoDB, coId: string, status: ChangeOr
   return { db, result: { before, after } };
 }
 
-export function addBilling(db0: DemoDB, input: { siteId: string; amount: number; billedDate: string; idempotencyKey?: string }, ctx: Ctx) {
+export function addBilling(db0: DemoDB, input: { siteId: string; amount: number; billedDate: string; /** 받기로 한 날 (선택 · D-111) */ dueDate?: string; idempotencyKey?: string }, ctx: Ctx) {
   requireSite(db0, input.siteId);
   validateAmount(input.amount);
   if (!pastCalendarDate(input.billedDate, ctx)) throw new CommandError("청구일을 확인해주세요 (오늘 이후 날짜는 안 됩니다).", "VALIDATION", { billedDate: "날짜 확인" });
+  if (input.dueDate !== undefined) {
+    const e = collectDueError(input.dueDate, input.billedDate, todayIso(ctx.now));
+    if (e) throw new CommandError(`받기로 한 날: ${e}`, "VALIDATION", { dueDate: e });
+  }
   {
     // 확정 기성 합계가 변경 반영 계약금액의 120%를 넘으면 단위 실수로 본다
     const f = siteFinancials(db0, input.siteId);
@@ -1100,7 +1105,7 @@ export function addBilling(db0: DemoDB, input: { siteId: string; amount: number;
   const db = clone(db0);
   claimKey(db, input.idempotencyKey);
   const round = db.billings.filter((b) => b.siteId === input.siteId).length + 1;
-  db.billings.push({ id: uid("bill"), siteId: input.siteId, round, amount: input.amount, billedDate: input.billedDate, status: "confirmed", createdAt: nowIso(ctx), createdBy: ctx.userId });
+  db.billings.push({ id: uid("bill"), siteId: input.siteId, round, amount: input.amount, billedDate: input.billedDate, status: "confirmed", ...(input.dueDate ? { dueDate: input.dueDate } : {}), createdAt: nowIso(ctx), createdBy: ctx.userId });
   // 차수는 날짜 순서로 (지난 날짜로 넣으면 ‘3차 9/28’이 ‘1차 9/30’보다 앞서던 문제 · 가져오기와 같은 규칙 · D-83 버그 배시)
   db.billings
     .filter((b) => b.siteId === input.siteId)

@@ -12,9 +12,10 @@ import { pendingItems, type PendingKey } from "./pending";
 /** 아침 알림에 넣는 처리 대기 — 매일 손댈 것만 (인건비·운영 자료·앱 의견·하자보증은 따로 알리거나 대시보드에서) */
 // 마감한 달 숫자가 바뀐 것도 (D-82) — 달마다 몇 번 안 되지만 대표가 모르고 지나가지 않게
 // 변경공사 확인할 날이 된 것도 (D-84) — 발주처에 전화 한 통이 돈이 되는 일
-const HQ_KEYS: PendingKey[] = ["wo-late", "report", "wo-done", "fix", "defect", "partner", "cost", "close-change", "co"];
+const HQ_KEYS: PendingKey[] = ["wo-late", "collect", "report", "wo-done", "fix", "defect", "partner", "cost", "close-change", "co"];
 const SHORT: Partial<Record<PendingKey, string>> = {
   "wo-late": "기한 지난·미접수 작업지시",
+  collect: "받기로 한 날이 된 돈",
   report: "확인 안 한 현장 보고",
   "wo-done": "완료 확인할 작업지시",
   fix: "근태 수정 요청",

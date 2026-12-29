@@ -89,6 +89,7 @@ export const COMMAND_SPEC: Record<CommandName, { label: string; group: CmdGroup;
   addReceivableAdjustment: { label: "유보금·공제(지체상금·상계) 등록", group: "money", allow: HQ },
   voidReceivableAdjustment: { label: "유보금·공제 취소 (이유)", group: "money", allow: HQ },
   releaseRetention: { label: "유보금 받음 (입금으로 등록)", group: "money", allow: HQ },
+  noteCollection: { label: "받기로 한 날·연락 기록 남기기", group: "money", allow: HQ },
   importCostRows: { label: "원가 엑셀 가져오기", group: "money", allow: HQ },
   saveSite: { label: "현장 등록·수정 (계약·실행예산·담당·공정 단계)", group: "ops", allow: HQ },
   setSiteGeo: { label: "현장 위치·반경 등록", group: "ops", allow: HQ },

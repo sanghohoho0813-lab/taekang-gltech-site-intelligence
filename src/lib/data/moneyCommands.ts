@@ -6,12 +6,14 @@
  * - addReceivableAdjustment: 유보금·공제만 따로 (입금 없이 공문으로 받은 지체상금 등)
  * - voidReceivableAdjustment: 유보금·공제 취소 (이유 필수 · 받은 기록이 있는 유보금은 그 입금을 먼저 취소)
  * - releaseRetention: 유보금 받음 → 입금을 만든다 (나눠 받을 수 있음)
+ * - noteCollection (D-111): 받기로 한 날과 연락 기록 — 금액은 건드리지 않는다
  * 공제는 예상이익을 줄이므로 registry에서 reconcileProfit로 감싸 ‘이익을 바꾼 일’에 남긴다(그 시각).
  */
 import type { DeductionType, DemoDB, PaymentReceived, ReceivableAdjustment } from "@/lib/domain/types";
 import { siteFinancials } from "@/lib/domain/calc";
 import { fmtMan, fmtMd, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
+import { COLLECT_NOTES_MAX, COLLECT_NOTE_LEN, collectDueError } from "@/lib/domain/collections";
 import { DEDUCTION_LABEL, adjustmentLabel, deductedTotal, retentionLeft, retentionOpen } from "@/lib/domain/receivables";
 import { CommandError, claimKey, clone, log, nowIso, pastCalendarDate, requireSite, tidyName, touch, validateAmount, type Ctx } from "./commands";
 import { renumberRounds } from "./importCommands";
@@ -272,3 +274,57 @@ export function releaseRetention(db0: DemoDB, input: { id: string; date: string;
 }
 
 export { DEDUCTION_LABEL };
+
+// ───────────── 받을 돈 챙기기 (D-111) ─────────────
+
+export interface NoteCollectionInput {
+  /** 기성 또는 유보금 — 하나만 */
+  billingId?: string;
+  retentionId?: string;
+  /** 연락 내용 (날짜만 바꾸면 비워도 됨) */
+  note?: string;
+  /** 받기로 한 날 · null = 지움 · 안 보내면 그대로 */
+  dueDate?: string | null;
+  idempotencyKey?: string;
+}
+
+export function noteCollection(db0: DemoDB, input: NoteCollectionInput, ctx: Ctx) {
+  alreadySaved(db0, input?.idempotencyKey);
+  const retention = !!input?.retentionId;
+  const find = (db: DemoDB) =>
+    retention ? (db.receivableAdjustments ?? []).find((a) => a.id === input.retentionId && a.kind === "retention" && !a.voidedAt) : db.billings.find((b) => b.id === input?.billingId && b.status === "confirmed");
+  const r0 = find(db0);
+  if (!r0) throw new CommandError(retention ? "유보금을 찾을 수 없습니다. 취소된 기록인지 확인해 주세요." : "기성을 찾을 수 없습니다. 취소된 기성인지 확인해 주세요.", "NOT_FOUND");
+  const since = "billedDate" in r0 ? r0.billedDate : r0.date;
+  const today = todayIso(ctx.now);
+  const errors: Record<string, string> = {};
+  const note = text(input.note);
+  if (input.note !== undefined && typeof input.note !== "string") errors.note = "내용을 확인해 주세요.";
+  else if (note && len(note) < 2) errors.note = "내용을 2자 이상 적어 주세요.";
+  else if (len(note) > COLLECT_NOTE_LEN) errors.note = `${COLLECT_NOTE_LEN}자 이내`;
+  const due = input.dueDate;
+  if (due !== undefined && due !== null) {
+    const e = collectDueError(due, since, today, retention);
+    if (e) errors.dueDate = e;
+  }
+  const changed = due !== undefined && (due ?? undefined) !== r0.dueDate;
+  if (!Object.keys(errors).length && !note && !changed) errors.note = "연락 내용이나 받기로 한 날을 적어 주세요.";
+  // 기록이 가득 차도 날짜는 바꿀 수 있다 (내용 없이)
+  if (note && (r0.collect?.length ?? 0) >= COLLECT_NOTES_MAX) errors.note = `연락 기록은 ${COLLECT_NOTES_MAX}건까지입니다. 받기로 한 날만 바꿀 수 있습니다.`;
+  if (Object.keys(errors).length) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", errors);
+
+  const db = clone(db0);
+  claimKey(db, input.idempotencyKey);
+  const r = find(db)!;
+  r.collect = [...(r.collect ?? []), { id: uid("col"), at: nowIso(ctx), by: ctx.userId, note, ...(changed ? { dueDate: due ?? null } : {}) }];
+  if (changed) {
+    if (due) r.dueDate = due;
+    else delete r.dueDate;
+  }
+  const site = requireSite(db, r.siteId);
+  const what = "billedDate" in r ? `${r.round ? `${r.round}차 ` : ""}기성` : "유보금";
+  // 활동 이력에는 통화 내용을 옮기지 않는다 (거래처 담당자 이름이 섞일 수 있음)
+  log(db, ctx, "billing", `${site.shortName} ${what} 받을 돈 기록${changed ? (due ? ` — 받기로 한 날 ${fmtMd(due, today)}` : " — 받기로 한 날 지움") : ""}`, r.siteId, "/finance#collect");
+  touch(db, ctx);
+  return { db, result: { dueDate: r.dueDate ?? null } };
+}

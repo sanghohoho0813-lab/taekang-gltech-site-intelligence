@@ -751,6 +751,17 @@ export interface ChangeOrderEvidence {
   sha256?: string;
 }
 
+/** 받을 돈 연락 기록 (D-111) */
+export interface CollectNote {
+  id: string;
+  at: string;
+  by: string;
+  /** 내용 (받을 날만 바꿨으면 빈 글) */
+  note: string;
+  /** 이때 정한 받기로 한 날 · null = 지움 · 없으면 날짜는 그대로 */
+  dueDate?: string | null;
+}
+
 export interface ProgressBilling {
   id: string;
   siteId: string;
@@ -758,6 +769,10 @@ export interface ProgressBilling {
   amount: number;
   billedDate: string;
   status: "confirmed" | "draft";
+  /** 발주처와 정한 ‘받기로 한 날’ (선택 · 사람이 적음 · D-111) */
+  dueDate?: string;
+  /** 연락 기록 (오래된 것부터 · D-111) */
+  collect?: CollectNote[];
   /** 자료 가져오기 묶음 (가져오기 취소용) */
   importBatchId?: string;
   /** 넣은 시각·사람 (D-83 — 마감 뒤 바뀐 것·기성 이력에 ‘언제·누가’) · 그 전 기록에는 없음 */
@@ -812,6 +827,8 @@ export interface ReceivableAdjustment {
   dueDate?: string;
   /** 유보금 받음 기록 (나눠 받을 수 있음) */
   released?: RetentionRelease[];
+  /** 연락 기록 · 받을 예정일을 바꾼 기록 (D-111) */
+  collect?: CollectNote[];
   /** 입금 등록과 함께 넣은 것 */
   paymentId?: string;
   createdAt: string;

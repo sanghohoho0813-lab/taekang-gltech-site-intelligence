@@ -60,7 +60,8 @@ interface SiteSeed {
   budget: Split;
   incurred: Split;
   remaining: Split;
-  billings: { amount: number; offset: number }[];
+  /** due: 받기로 한 날 · note: 연락 기록 (D-111) */
+  billings: { amount: number; offset: number; due?: number; note?: [offset: number, text: string] }[];
   payments: { amount: number; offset: number; round?: number }[];
 }
 
@@ -97,7 +98,7 @@ const SITES: SiteSeed[] = [
     billings: [
       { amount: 200 * M, offset: -150 },
       { amount: 180 * M, offset: -90 },
-      { amount: 170 * M, offset: -30 },
+      { amount: 170 * M, offset: -30, due: 6 },
     ],
     payments: [
       { amount: 200 * M, offset: -120, round: 1 },
@@ -135,7 +136,7 @@ const SITES: SiteSeed[] = [
     remaining: { material: 60 * M, labor: 45 * M, subcontract: 30 * M, equipment: 5_400_000, overhead: 9 * M },
     billings: [
       { amount: 150 * M, offset: -130 },
-      { amount: 150 * M, offset: -95 },
+      { amount: 150 * M, offset: -95, due: -4, note: [-12, "통화함 — 잔액은 이달 말까지 지급하겠다고 함 (가상 기록)"] },
       { amount: 100 * M, offset: -40 },
     ],
     payments: [
@@ -255,6 +256,8 @@ export function createSeed(now = new Date()): DemoDB {
         amount: b.amount,
         billedDate: dateOnly(dayOffset(now, b.offset)),
         status: "confirmed",
+        ...(b.due !== undefined ? { dueDate: dateOnly(dayOffset(now, b.due)) } : {}),
+        ...(b.note ? { collect: [{ id: `${s.site.id}-col-${i + 1}`, at: dayOffset(now, b.note[0]), by: "u-manager", note: b.note[1], dueDate: dateOnly(dayOffset(now, b.due!)) }] } : {}),
       });
     });
     s.payments.forEach((p, i) => {

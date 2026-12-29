@@ -85,6 +85,8 @@ export const COMMANDS = {
   releaseRetention: (db: DemoDB, a: { id: string; date: string; amount: number; idempotencyKey?: string }, ctx: Ctx) => MN.releaseRetention(db, a, ctx),
   // 입금과 함께 넣은 공제를 같이 취소하면 예상이익이 돌아온다 → ‘이익을 바꾼 일’에 남김 (그 밖의 취소는 이익이 그대로라 남는 것 없음)
   voidMoneyRecord: (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => R(db, MN.voidMoneyRecord(db, a, ctx), ctx, () => voidLinkedLabel(db, a, ctx), undefined, [(a?.kind === "billing" ? db.billings : db.payments).find((x) => x.id === a?.id)?.siteId]),
+  // 받을 돈 챙기기 (D-111) — 받기로 한 날·연락 기록만. 금액은 그대로라 이익 기록 없음
+  noteCollection: (db: DemoDB, a: MN.NoteCollectionInput, ctx: Ctx) => MN.noteCollection(db, a, ctx),
   setThresholds: (db: DemoDB, a: RiskThresholds, ctx: Ctx) => C.setThresholds(db, a, ctx),
   importCostRows: (db: DemoDB, a: { rows: C.CsvCostRow[]; idempotencyKey: string }, ctx: Ctx) => R(db, C.importCostRows(db, a.rows, a.idempotencyKey, ctx), ctx, "원가 가져오기"),
   importData: (db: DemoDB, a: I.ImportDataInput, ctx: Ctx) => R(db, I.importData(db, a, ctx), ctx, "자료 가져오기"),

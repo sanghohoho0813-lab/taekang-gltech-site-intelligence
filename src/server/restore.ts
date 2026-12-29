@@ -193,10 +193,13 @@ export function prepareRestore(backup: Record<string, unknown>, ownerEmail: stri
   };
   shape("sites", (x) => typeof x.name === "string" && !!x.name);
   shape("costEntries", (x) => Number.isFinite(x.amount) && typeof x.date === "string" && DATE.test(x.date));
-  shape("billings", (x) => Number.isFinite(x.amount) && typeof x.billedDate === "string" && DATE.test(x.billedDate));
+  // 받기로 한 날·연락 기록은 선택 (D-111) — 있으면 실제 날짜이고 모양이 맞아야 화면이 열린다 (2026-13-45 같은 값은 화면을 멈춘다)
+  const dayOk = (v: unknown) => typeof v === "string" && DATE.test(v) && Number.isFinite(Date.parse(`${v}T00:00:00Z`));
+  const collectOk = (v: unknown) => v === undefined || (Array.isArray(v) && v.every((n) => isObj(n) && typeof n.id === "string" && typeof n.note === "string" && okTime(n.at) && (n.dueDate === undefined || n.dueDate === null || dayOk(n.dueDate))));
+  shape("billings", (x) => Number.isFinite(x.amount) && typeof x.billedDate === "string" && DATE.test(x.billedDate) && (x.dueDate === undefined || dayOk(x.dueDate)) && collectOk(x.collect));
   shape("payments", (x) => Number.isFinite(x.amount) && typeof x.receivedDate === "string" && DATE.test(x.receivedDate));
   // 유보금·공제 · 취소한 기성·입금 (D-89) — 미수·예상이익 계산이 쓰는 값
-  shape("receivableAdjustments", (x) => typeof x.siteId === "string" && (x.kind === "retention" || x.kind === "deduction") && Number.isFinite(x.amount) && (x.amount as number) > 0 && typeof x.date === "string" && DATE.test(x.date) && okTime(x.createdAt) && (x.released === undefined || (Array.isArray(x.released) && (x.released as Record<string, unknown>[]).every((r) => isObj(r) && Number.isFinite(r.amount) && typeof r.date === "string" && DATE.test(r.date as string)))));
+  shape("receivableAdjustments", (x) => (x.dueDate === undefined || dayOk(x.dueDate)) && collectOk(x.collect) && typeof x.siteId === "string" && (x.kind === "retention" || x.kind === "deduction") && Number.isFinite(x.amount) && (x.amount as number) > 0 && typeof x.date === "string" && DATE.test(x.date) && okTime(x.createdAt) && (x.released === undefined || (Array.isArray(x.released) && (x.released as Record<string, unknown>[]).every((r) => isObj(r) && Number.isFinite(r.amount) && typeof r.date === "string" && DATE.test(r.date as string)))));
   shape("voidedMoney", (x) => (x.kind === "billing" || x.kind === "payment") && typeof x.siteId === "string" && isObj(x.record) && Number.isFinite((x.record as Record<string, unknown>).amount) && okTime(x.voidedAt) && typeof x.reason === "string");
   shape("photos", (x) => typeof x.siteId === "string" && okTime(x.createdAt));
   // 변경공사 증빙 파일 (D-88) — 어느 변경공사의 무슨 파일인지 (화면이 종류·이름을 쓴다)
