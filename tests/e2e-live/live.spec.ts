@@ -35,6 +35,19 @@ async function modalSettled(page: Page) {
   await page.waitForFunction(() => !document.querySelector("dialog[open]") && !(window.history.state as { __modal?: string } | null)?.__modal);
 }
 
+/**
+ * ‘지금 보내기’를 누른다. 앱이 30초마다 스스로 다시 보내므로 누르기 직전에 이미 보내졌으면 버튼이 사라진다 —
+ * 그때만 통과시키고, 버튼이 남아 있는데 못 누른 것이면 실패로 둔다 (D-106).
+ */
+async function sendOutbox(page: Page) {
+  await page
+    .getByTestId("outbox-send")
+    .click({ timeout: 8_000 })
+    .catch(async (e) => {
+      if (await page.getByTestId("outbox-send").count()) throw e;
+    });
+}
+
 async function login(browser: Browser, email: string, password: string, vp = { width: 1440, height: 900 }): Promise<Page> {
   const ctx = await browser.newContext({ viewport: vp });
   const page = await ctx.newPage();
@@ -787,7 +800,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     expect(await countReports()).toBe(before);
     // 신호가 잡힘 → 지금 보내기
     await page.unroute("**/api/commands");
-    await page.getByTestId("outbox-send").click();
+    await sendOutbox(page);
     await expect(page.getByTestId("outbox")).toHaveCount(0);
     expect(await countReports()).toBe(before + 1);
     // 한 번 더 보내도 중복으로 쌓이지 않는다 (같은 중복 방지 키)
@@ -889,7 +902,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(page.getByTestId("outbox-waiting")).toContainText("자재 설치 커튼월 유닛 7 EA");
     expect((await moves()).length).toBe(before);
     await page.unroute("**/api/commands");
-    await page.getByTestId("outbox-send").click();
+    await sendOutbox(page);
     await expect(page.getByTestId("outbox")).toHaveCount(0);
     expect((await moves()).length).toBe(before + 1);
     await page.reload();
