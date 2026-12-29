@@ -10,8 +10,9 @@ import type { ReactNode } from "react";
 import { ArrowRight, CircleCheck, Lock, Printer } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Badge, Button, Card, CardHeader, EmptyState, cx, inputCls } from "@/components/ui/primitives";
+import { Badge, Button, Card, CardHeader, EmptyState, cx } from "@/components/ui/primitives";
 import { Clock } from "@/components/shell/Clock";
+import { ReportPicker } from "@/components/admin/ReportPicker";
 import type { DemoDB } from "@/lib/domain/types";
 import { laborShort, monthClose, profitEvents, type MonthCloseReport } from "@/lib/domain/monthClose";
 import { changesAfterClose, currentClose, firstUseDate, type ChangesAfterClose } from "@/lib/domain/closeRecord";
@@ -70,7 +71,7 @@ function ceoTodos(db: DemoDB, r: MonthCloseReport, ch: ChangesAfterClose | null,
   return out;
 }
 
-export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }: { db: DemoDB; month: string; months: string[]; today: string; onMonth: (m: string) => void; focusSelect?: boolean }) {
+export function MonthlyReport({ db, month, months, years, today, onPick, focusSelect }: { db: DemoDB; month: string; months: string[]; years: number[]; today: string; onPick: (v: string) => void; focusSelect?: boolean }) {
   const r = monthClose(db, month, today);
   const rec = currentClose(db, month);
   const ch = rec ? changesAfterClose(db, rec, today) : null;
@@ -120,18 +121,7 @@ export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }
         desc={`${ml(month)} 한 달 — 기성·입금·원가·이익을 바꾼 일·노무. 숫자는 월 마감·기성·수금·투입·인건비와 같은 계산입니다.${IS_LIVE ? "" : " (가상 시연 데이터 · 실제 실적 아님)"}`}
         right={
           <div className="no-print flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold text-ink-2">
-              보기
-              <select className={cx(inputCls, "h-10 w-auto py-1")} value={month} autoFocus={focusSelect} onChange={(e) => onMonth(e.target.value)} data-testid="report-month">
-                <option value="">누계 (지금)</option>
-                {months.map((m) => (
-                  <option key={m} value={m}>
-                    {ml(m)}
-                    {m === today.slice(0, 7) ? " (진행 중)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ReportPicker value={month} years={years} months={months} today={today} onPick={onPick} focus={focusSelect} />
             <Button icon={<Printer size={17} />} onClick={() => window.print()}>
               인쇄·PDF
             </Button>
@@ -206,7 +196,7 @@ export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }
       {/* 1. 이달 요약 */}
       <Card className="print-card" data-testid="report-month-summary">
         <CardHeader title="1. 이달 요약" sub={base ? `만 원 단위 · ${baseLabel} 숫자와 지금이 다르면 같이 보입니다` : "만 원 단위 · 부가세 별도"} />
-        <div className="grid grid-cols-2 gap-2.5 px-5 @min-[900px]:grid-cols-3">
+        <div className="grid grid-cols-1 gap-2 px-5 @min-[520px]:grid-cols-2 @min-[520px]:gap-2.5 @min-[900px]:grid-cols-3">
           <Tile label="이달 기성" value={r.totals.billed} base={base?.totals.billed} baseLabel={baseLabel} testId="rm-billed" />
           <Tile label="이달 입금" value={r.totals.received} base={base?.totals.received} baseLabel={baseLabel} testId="rm-received" />
           <Tile label={running ? "오늘 미수" : "월말 미수"} value={r.totals.outstandingAtEnd} base={base?.totals.outstandingAtEnd} baseLabel={baseLabel} testId="rm-outstanding" />
@@ -422,15 +412,16 @@ function nextDay(d: string): string {
 function Tile({ label, value, base, baseLabel = "마감 때", sub, signedValue, testId }: { label: string; value: number; base?: number; baseLabel?: string; sub?: ReactNode; signedValue?: boolean; testId?: string }) {
   const changed = base !== undefined && !zero(base - value);
   return (
-    <div className="rounded-xl border border-line px-3.5 py-3" data-testid={testId}>
+    // 휴대폰 — 이름 왼쪽·금액 오른쪽 한 줄 (두 칸이면 억 단위 금액이 칸 밖으로 나갔다 · D-107)
+    <div className="flex flex-wrap items-baseline justify-between gap-x-3 rounded-xl border border-line px-3.5 py-2.5 @min-[520px]:block @min-[520px]:py-3" data-testid={testId}>
       <p className="text-[0.76rem] font-semibold text-ink-3">{label}</p>
       <p className={cx("num whitespace-nowrap text-[1.15rem] font-extrabold", signedValue && (value < 0 ? "text-err" : value > 0 ? "text-ok" : ""))}>{signedValue ? signed(value) : man(value)}</p>
       {changed && (
-        <p className="num text-[0.76rem] font-semibold text-warn">
+        <p className="num w-full text-right text-[0.76rem] font-semibold text-warn @min-[520px]:text-left">
           {baseLabel} {signedValue ? signed(base!) : man(base!)} · 지금 {signed(value - base!)}
         </p>
       )}
-      {sub && <p className="text-[0.74rem] text-ink-3">{sub}</p>}
+      {sub && <p className="w-full text-right text-[0.74rem] text-ink-3 @min-[520px]:text-left">{sub}</p>}
     </div>
   );
 }

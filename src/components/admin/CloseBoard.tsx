@@ -411,6 +411,9 @@ export function CloseBoard() {
             <Link href={`/report?month=${chosen}`} className="press rounded-lg bg-surface-2 px-2.5 py-1.5 font-semibold text-theme-ink" data-testid="close-doc-ceo-month">
               대표 보고서 · {Number(chosen.slice(5))}월
             </Link>
+            <Link href={`/report?year=${chosen.slice(0, 4)}`} className="press rounded-lg bg-surface-2 px-2.5 py-1.5 font-semibold text-theme-ink" data-testid="close-doc-ceo-year">
+              {chosen.slice(0, 4)}년 한 해 정리
+            </Link>
             <Link href="/report" className="press rounded-lg bg-surface-2 px-2.5 py-1.5 font-semibold text-theme-ink">
               대표 보고서 (현장 등록 이후 전체)
             </Link>

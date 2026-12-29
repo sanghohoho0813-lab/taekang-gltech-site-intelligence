@@ -15,8 +15,10 @@ import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtPct, fmtPp } from "@/lib/domai
 import { receivableAging } from "@/lib/domain/risk";
 import { monthOptions, profitEvents } from "@/lib/domain/monthClose";
 import { MonthlyReport } from "@/components/admin/MonthlyReport";
+import { YearReport } from "@/components/admin/YearReport";
+import { ReportPicker } from "@/components/admin/ReportPicker";
+import { yearOptions } from "@/lib/domain/yearReport";
 import { todayIso } from "@/lib/domain/format";
-import { inputCls } from "@/components/ui/primitives";
 import { IS_LIVE, BASE_LABEL } from "@/lib/mode";
 
 export default function ReportPage() {
@@ -28,15 +30,18 @@ export default function ReportPage() {
 }
 
 function ReportInner() {
-  const { db } = useMe();
+  const { db, userId } = useMe();
   // 달별 보기 (D-83) — ?month=YYYY-MM 이면 그 달 한 장, 아니면 지금까지 누계.
   // 주소를 그대로 따른다 — 뒤로 가기·월 마감의 ‘대표 보고서로’ 링크가 바로 맞는 달을 연다 (D-83 점검)
   const router = useRouter();
-  const q = useSearchParams().get("month") ?? "";
+  const params = useSearchParams();
+  const q = params.get("month") ?? "";
+  const qYear = params.get("year") ?? "";
   const [picked, setPicked] = useState(false);
-  const pickMonth = (m: string) => {
+  /** "" = 누계 · "2026" = 한 해 (D-107) · "2026-11" = 한 달 */
+  const pick = (v: string) => {
     setPicked(true);
-    router.push(m ? `/report?month=${m}` : "/report", { scroll: false });
+    router.push(!v ? "/report" : /^\d{4}$/.test(v) ? `/report?year=${v}` : `/report?month=${v}`, { scroll: false });
   };
   const fin = useFinancials(db);
   const total = usePortfolio(db);
@@ -55,8 +60,11 @@ function ReportInner() {
   const months = monthOptions(db, today);
   // 고를 수 있는 달만 — 잘못된 주소(2026-13·앱 쓰기 훨씬 전·미래 달)는 알리고 누계를 보여 준다
   const month = months.includes(q) ? q : "";
-  const badMonth = q && !month ? q : "";
-  if (month) return <MonthlyReport db={db} month={month} months={months} today={today} onMonth={pickMonth} focusSelect={picked} />;
+  const years = yearOptions(db, today);
+  const year = !month && years.includes(Number(qYear)) ? Number(qYear) : 0;
+  const badPick = !month && !year ? q || qYear : "";
+  if (month) return <MonthlyReport db={db} month={month} months={months} years={years} today={today} onPick={pick} focusSelect={picked} />;
+  if (year) return <YearReport db={db} year={year} years={years} months={months} today={today} onPick={pick} focusSelect={picked} userId={userId} />;
 
   const sessionEntries = db.costEntries.filter((e) => e.source !== "SEED").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   const sessionReports = db.reports.filter((r) => !r.id.startsWith("rpt-seed") && !r.importBatchId).slice(0, 10);
@@ -107,17 +115,7 @@ function ReportInner() {
         desc={IS_LIVE ? "모든 수치는 저장된 원가·계약·기성 데이터에서 자동 계산됩니다. 기준 = 각 현장 등록 시점." : "모든 수치는 저장된 원가·계약·기성 데이터에서 자동 계산됩니다. 기준 = 데모 초기 상태 (가상 시연 데이터 · 실제 실적 아님)."}
         right={
           <div className="no-print flex flex-wrap items-center gap-2">
-            <label className="inline-flex items-center gap-1.5 text-[0.84rem] font-semibold text-ink-2">
-              보기
-              <select className={cx(inputCls, "h-10 w-auto py-1")} value="" autoFocus={picked} onChange={(e) => pickMonth(e.target.value)} data-testid="report-month">
-                <option value="">누계 (지금)</option>
-                {months.map((m) => (
-                  <option key={m} value={m}>
-                    {m.slice(0, 4)}년 {Number(m.slice(5))}월{m === today.slice(0, 7) ? " (진행 중)" : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <ReportPicker value="" years={years} months={months} today={today} onPick={pick} focus={picked} />
             <Button icon={<Printer size={17} />} onClick={() => window.print()}>
               인쇄·PDF
             </Button>
@@ -125,10 +123,10 @@ function ReportInner() {
         }
       />
 
-      {badMonth && (
+      {badPick && (
         <div data-testid="report-bad-month">
-          <Notice tone="warn" title={`‘${badMonth}’ 달은 볼 수 없습니다`}>
-            고를 수 있는 달은 첫 현장 착공 달부터 이번 달까지입니다. 지금은 누계를 보여 드립니다 — 오른쪽 위 ‘보기’에서 달을 고르세요.
+          <Notice tone="warn" title={`‘${badPick}’은 볼 수 없습니다`}>
+            고를 수 있는 달·해는 첫 현장 착공 때부터 지금까지입니다. 지금은 누계를 보여 드립니다 — 오른쪽 위 ‘보기’에서 고르세요.
           </Notice>
         </div>
       )}
