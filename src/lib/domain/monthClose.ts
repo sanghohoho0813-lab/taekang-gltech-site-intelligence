@@ -8,7 +8,7 @@ import { CATEGORY_LABEL, CO_STATUS_LABEL, COST_CATEGORIES, IMPACT_LABEL, REASON_
 import { activeAt, entryEacImpact, siteEacImpacts, siteFinancials } from "./calc";
 import { laborEstimate, type LaborSite } from "./labor";
 import { isOpenShift, minutesOf, overlapPairs, periodSummary, type MonthRow } from "./attendance";
-import { todayIso } from "./format";
+import { fmtMd, todayIso } from "./format";
 import { activeAdjustments, deductedTotal, retentionOpen } from "./receivables";
 import { activeStatement, activeStatements, enteredLabor, statementSiteFor } from "./payrollApply";
 
@@ -235,7 +235,7 @@ export function profitEvents(db: DemoDB, siteId: string, from: string, to: strin
     // 재추정 전에 넘었던 금액(frozenOver)은 그대로 — 재추정 뒤 지금 기준으로 다시 넘은 금액은 더한다 (D-83 버그 배시 M1)
     const impact = (impacts.get(e.id) ?? 0) + (e.frozenOver ?? 0);
     if (impact <= 0) continue;
-    const occurred = e.date !== when ? ` (발생 ${short(e.date)})` : "";
+    const occurred = e.date !== when ? ` (발생 ${fmtMd(e.date, from)})` : "";
     events.push(
       e.forecastImpact === "additional"
         ? { date: when, amount: -impact, text: `추가 원가 — ${e.note || "사유 미기재"}${occurred}`, entryId: e.id }
@@ -247,7 +247,7 @@ export function profitEvents(db: DemoDB, siteId: string, from: string, to: strin
     const amt = c.approvedAmount ?? c.amount;
     const when = coDay(c);
     const decided = kst(c.decidedAt!);
-    const occurred = decided !== when ? ` (받은 날 ${short(decided)} · 현장 등록 전)` : "";
+    const occurred = decided !== when ? ` (받은 날 ${fmtMd(decided, from)} · 현장 등록 전)` : "";
     events.push({ date: when, amount: amt, text: `변경공사 승인 — ${c.title}${amt < 0 ? " (감액)" : ""}${occurred}` });
     if (c.addedCost) events.push({ date: when, amount: -c.addedCost.amount, text: `변경공사 원가 — ${c.title}${occurred}` });
   }
@@ -403,7 +403,7 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
   if (waitingCo.length)
     items.push({
       kind: "change",
-      text: `결정 전 변경공사 ${waitingCo.length}건 (${waitingCo.map((c) => `${db.sites.find((s) => s.id === c.siteId)?.shortName ?? ""} ${c.title} ${man(c.amount)} · ${CO_STATUS_LABEL[c.status]} · ${short(kst(c.requestedAt))} 요청`).join(" / ")}) — 승인되기 전에는 계약·이익에 들어가지 않습니다`,
+      text: `결정 전 변경공사 ${waitingCo.length}건 (${waitingCo.map((c) => `${db.sites.find((s) => s.id === c.siteId)?.shortName ?? ""} ${c.title} ${man(c.amount)} · ${CO_STATUS_LABEL[c.status]} · ${fmtMd(kst(c.requestedAt), month)} 요청`).join(" / ")}) — 승인되기 전에는 계약·이익에 들어가지 않습니다`,
       href: `/finance#co-${waitingCo[0].id}`,
     });
   // 노무 — 달이 끝났는데 출력 기준 추정보다 노무비가 모자라면 (정산하면 빠진다) · 정산 뒤 같은 달 노무비가 더 들어오면 겹침 확인 (D-79)
@@ -413,7 +413,7 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
     if (ended && l.reShort > 0)
       items.push({ kind: "labor", text: `${l.site.shortName} — 노무 정산 뒤에 다시 ${man(l.reShort)} 모자랍니다 (출력이 더 들어왔거나, 정산 때 셈한 노무비가 반려됐거나, 팀 단가가 바뀜). 빠진 노무비를 넣거나 정산 건을 되돌린 뒤 다시 넣으세요`, href: `/sites/${l.site.id}?tab=cost` });
     if (l.settled && l.afterSettle.n > 0)
-      items.push({ kind: "labor", text: `${l.site.shortName} — 노무 정산(${short(kst(l.settled.createdAt))}) 뒤에 같은 달 노무비 ${l.afterSettle.n}건(${man(l.afterSettle.amount)})이 더 들어왔습니다. 정산과 겹치지 않는지 확인하세요`, href: `/sites/${l.site.id}?tab=cost` });
+      items.push({ kind: "labor", text: `${l.site.shortName} — 노무 정산(${fmtMd(kst(l.settled.createdAt), month)}) 뒤에 같은 달 노무비 ${l.afterSettle.n}건(${man(l.afterSettle.amount)})이 더 들어왔습니다. 정산과 겹치지 않는지 확인하세요`, href: `/sites/${l.site.id}?tab=cost` });
     // 노무비 명세서와 어긋남 (D-98) — 1만 원 넘게 차이 나면
     if (l.statement && l.statement.diff >= STATEMENT_GAP_WON)
       items.push({ kind: "labor", text: `${l.site.shortName} — 들어와 있는 노무비(${man(l.statement.entered)})가 노무비 명세서 지급액(${man(l.statement.gross)})보다 ${man(l.statement.diff)} 많습니다. 현장 보고·공무 입력이 명세서와 겹치는지 확인하세요`, href: `/sites/${l.site.id}?tab=cost` });
@@ -430,7 +430,7 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
     const remaining = siteFinancials(db, s.id).remaining;
     // 준공일 이후에 한 원가 마감만 인정 (진행 중에 잘못 남긴 표시로 알림이 꺼지지 않게)
     const closed = (db.forecastChanges ?? []).some((c) => c.siteId === s.id && c.closeout && (!s.warranty?.completedDate || kst(c.at) >= s.warranty.completedDate));
-    const when = s.warranty?.completedDate && s.warranty.completedDate < from ? ` (${Number(s.warranty.completedDate.slice(5, 7))}월 준공)` : "";
+    const when = s.warranty?.completedDate && s.warranty.completedDate < from ? ` (${s.warranty.completedDate.slice(0, 4) === month.slice(0, 4) ? "" : `${s.warranty.completedDate.slice(0, 4)}년 `}${Number(s.warranty.completedDate.slice(5, 7))}월 준공)` : "";
     if (remaining > 0 && !closed) items.push({ kind: "settle", text: `${s.shortName} 준공${when} — 잔여 예상원가 ${man(remaining)}이 남아 있어 이익이 계획값 그대로입니다. 남은 비용을 넣거나 원가를 마감하세요`, href: `/sites/${s.id}?tab=cost`, action: { kind: "closeout", siteId: s.id } });
     // 마감 때 청구서 대기로 남긴 금액 — 청구서가 오면 원가로 넣고, 안 오면 0으로 정리할 때까지 매달 (D-79 공무 점검 M3)
     else if (remaining > 0 && closed) items.push({ kind: "settle", text: `${s.shortName} 준공${when} — 원가 마감 때 청구서 대기로 남긴 ${man(remaining)}이 있습니다. 청구서가 오면 원가로 넣고, 안 오면 0으로 정리하세요`, href: `/sites/${s.id}?tab=cost`, action: { kind: "closeout", siteId: s.id } });

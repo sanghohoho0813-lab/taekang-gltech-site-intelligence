@@ -7,7 +7,7 @@ import type { DemoDB, MonthCloseRecord, MonthCloseSnapshot } from "./types";
 import { CATEGORY_LABEL } from "./labels";
 import { closeSites, monthBounds, monthClose, previousMonth, type MonthCloseReport } from "./monthClose";
 import { siteFinancials } from "./calc";
-import { fmtMan } from "./format";
+import { fmtMan, fmtMd } from "./format";
 
 const inMonth = (d: string | undefined, from: string, to: string) => !!d && d >= from && d <= to;
 
@@ -93,7 +93,6 @@ const parse = (k: string): Key => {
   return { id, siteId, status, amount: Number(amount), category, date };
 };
 const STATUS = { active: "반영", pending: "공무 확인 대기", rejected: "반려", voided: "취소", confirmed: "확정", draft: "초안", received: "입금", retention: "유보금", deduction: "공제" } as Record<string, string>;
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 /**
  * 마감(또는 대표 확인) 뒤에 그 달 숫자가 바뀐 것 — 지금 계산과 기준 숫자를 비교한다.
@@ -107,6 +106,7 @@ export function changesAfterClose(db: DemoDB, rec: MonthCloseRecord, today: stri
 /** 두 숫자 묶음 비교 — 들어온·바뀐·빠진 원가·기성·입금, 출력 추정, 근무시간, 그리고 설명되지 않는 숫자 변화 */
 export function compareSnapshots(db: DemoDB, month: string, before: MonthCloseSnapshot, now: MonthCloseSnapshot, since: string): ChangesAfterClose {
   const { from } = monthBounds(month);
+  const md = (d: string) => fmtMd(d, month);
   const site = (id: string) => db.sites.find((s) => s.id === id)?.shortName ?? before.sites.find((s) => s.siteId === id)?.name ?? "현장";
   const diffs: CloseDiffRow[] = [];
   const ids = [...new Set([...before.sites.map((s) => s.siteId), ...now.sites.map((s) => s.siteId)])];

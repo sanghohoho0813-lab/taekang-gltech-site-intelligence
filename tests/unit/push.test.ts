@@ -5,7 +5,7 @@
 import { createECDH, randomBytes } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { dropTestDatabase, testDatabaseUrl } from "./testDb";
+import { dropTestDatabase, kstDaysAgo, testDatabaseUrl } from "./testDb";
 
 // 기본은 PGlite 메모리 DB. 실제 Postgres로: TEST_DATABASE_URL=postgres://… → 이 파일 전용 빈 임시 DB를 만들고 끝나면 지운다
 process.env.DATABASE_URL = await testDatabaseUrl("push");
@@ -80,7 +80,7 @@ describe("휴대폰 알림 — 서버", () => {
     expect(sent[0].payload.body).toContain("3층 남측 실링 보수");
     // 현장 문제 보고 → 본사(관리자)에게
     sent.length = 0;
-    await svc.executeCommand(field, "submitFieldReport", { idempotencyKey: "push-r1", siteId: "site-a", reportDate: "2026-11-04", workDone: "설치", issues: "크레인 고장", costs: [{ category: "material", amount: 3_000_000, forecastImpact: "additional" }], reason: "design_change" });
+    await svc.executeCommand(field, "submitFieldReport", { idempotencyKey: "push-r1", siteId: "site-a", reportDate: kstDaysAgo(0), workDone: "설치", issues: "크레인 고장", costs: [{ category: "material", amount: 3_000_000, forecastImpact: "additional" }], reason: "design_change" });
     expect(sent.map((s) => s.endpoint)).toEqual([ms.endpoint]);
     expect(JSON.stringify(sent)).not.toMatch(/300만|3,000,000|3000000/);
   });

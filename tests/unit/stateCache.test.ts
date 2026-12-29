@@ -5,7 +5,7 @@
  * - 기억한 데이터는 시험에서 얼려 둔다 (누가 고치면 바로 오류)
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { dropTestDatabase, testDatabaseUrl } from "./testDb";
+import { dropTestDatabase, kstDaysAgo, testDatabaseUrl } from "./testDb";
 
 process.env.DATABASE_URL = await testDatabaseUrl("cache");
 
@@ -37,7 +37,7 @@ beforeAll(async () => {
   field = await L("field@demo.local");
 });
 const rev = async () => Number((await (await getDb()).query<{ rev: string | number }>(`select rev from companies where id = $1`, [ceo.companyId]))[0].rev);
-const report = (k: string) => ({ idempotencyKey: k, siteId: "site-a", reportDate: "2026-11-04", workDone: `기억 시험 ${k}` });
+const report = (k: string) => ({ idempotencyKey: k, siteId: "site-a", reportDate: kstDaysAgo(0), workDone: `기억 시험 ${k}` });
 
 describe("회사 데이터 메모리 재사용", () => {
   it("명령 뒤 커밋된 상태를 rev와 함께 기억하고, 같은 rev에서만 돌려준다", async () => {

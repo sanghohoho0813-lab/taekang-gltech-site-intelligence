@@ -5,7 +5,7 @@
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
-import { dropTestDatabase, testDatabaseUrl } from "./testDb";
+import { dropTestDatabase, kstDaysAgo, testDatabaseUrl } from "./testDb";
 
 // 기본은 PGlite 메모리 DB. 실제 Postgres로: TEST_DATABASE_URL=postgres://… → 이 파일 전용 빈 임시 DB를 만들고 끝나면 지운다
 process.env.DATABASE_URL = await testDatabaseUrl("server");
@@ -41,7 +41,7 @@ async function loginAs(email: string): Promise<Member> {
 const fieldReport = (key: string, extra: Record<string, unknown> = {}) => ({
   idempotencyKey: key,
   siteId: "site-a",
-  reportDate: "2026-10-30",
+  reportDate: kstDaysAgo(1),
   workDone: DEMO_SCENARIO.workDone,
   costs: DEMO_SCENARIO.costs.map((c) => ({ category: c.category, amount: c.amount, forecastImpact: "additional", note: c.note })),
   reason: "design_change",

@@ -19,7 +19,7 @@ import { siteFinancials } from "@/lib/domain/calc";
 import { computeSignals } from "@/lib/domain/risk";
 import { CLAIMABLE_REASONS, coBoard, coByEntry, coStageText, rejectedByEntry } from "@/lib/domain/changeOrders";
 import { CATEGORY_LABEL, COST_CATEGORIES, REASON_LABEL } from "@/lib/domain/labels";
-import { fmtDate, fmtDateTime, fmtMan, fmtPct } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtMan, fmtMd, fmtPct } from "@/lib/domain/format";
 import { IS_LIVE } from "@/lib/mode";
 
 const ml = (m: string) => `${m.slice(0, 4)}년 ${Number(m.slice(5))}월`;
@@ -328,7 +328,7 @@ export function MonthlyReport({ db, month, months, today, onMonth, focusSelect }
                       <Link href={`/finance#co-${co.id}`} className="mt-0.5 block text-[0.8rem] font-semibold text-theme-ink" data-testid="rm-event-co">
                         {co.status === "approved"
                           ? `→ 변경공사 승인 ${man(co.approvedAmount ?? co.amount)}`
-                          : `→ 변경공사 ${man(co.amount)} ${coStageText(co, today)}${co.nextFollowUp ? ` · 다음 확인 ${md(co.nextFollowUp)}` : ""} — 승인되면 이익에 더해집니다`}
+                          : `→ 변경공사 ${man(co.amount)} ${coStageText(co, today)}${co.nextFollowUp ? ` · 다음 확인 ${fmtMd(co.nextFollowUp, today)}` : ""} — 승인되면 이익에 더해집니다`}
                       </Link>
                     )}
                     {rej && (

@@ -1,7 +1,7 @@
 /**
  * 매일 한 번 도는 점검 (D-71) — 서버 예약 작업(/api/cron/daily)이 회사마다 부른다. 순수 함수: 바뀐 데이터와 보낼 알림만 돌려준다.
  * - 하자보증 만료 60·30·7일 전 → 본사(대표·공무)에게 한 번씩. 보낸 단계는 현장 하자보증 정보에 남겨 다시 보내지 않는다
- * - 아침 알림 (D-72): 본사 ‘오늘 아침 확인할 일’, 현장 직원 ‘오늘 할 일’ — 하루 한 번, 일요일 쉼, 회사 설정에서 끌 수 있음
+ * - 아침 알림 (D-72): 본사 ‘오늘 아침 확인할 일’, 현장 직원 ‘오늘 할 일’ — 하루 한 번, 일요일·공휴일 쉼, 회사 설정에서 끌 수 있음
  * - 알림·활동 이력에 금액은 넣지 않는다
  */
 import type { DemoDB } from "@/lib/domain/types";
@@ -25,7 +25,7 @@ export interface DailyResult {
   brief: { hq: number; field: number };
 }
 
-/** 아침 알림을 오늘 보낼 차례인가 — 켜져 있고(기본 켬), 오늘 아직 안 보냈고, 일요일이 아닐 때 */
+/** 아침 알림을 오늘 보낼 차례인가 — 켜져 있고(기본 켬), 오늘 아직 안 보냈고, 일요일·공휴일이 아닐 때 */
 export function briefDueToday(db: Pick<DemoDB, "settings">, today: string): boolean {
   const s = db.settings ?? DEFAULT_SETTINGS;
   return s.morningBrief !== false && s.briefSentOn !== today && !briefRestDay(today);

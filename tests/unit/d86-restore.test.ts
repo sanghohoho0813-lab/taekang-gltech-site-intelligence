@@ -5,7 +5,7 @@
  */
 import { gzipSync } from "node:zlib";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { dropTestDatabase, testDatabaseUrl } from "./testDb";
+import { dropTestDatabase, kstDaysAgo, testDatabaseUrl } from "./testDb";
 
 const SOURCE_URL = await testDatabaseUrl("d86src");
 const TARGET_URL = await testDatabaseUrl("d86dst");
@@ -54,7 +54,7 @@ let sourceLogCount = 0;
 let backupJson = "";
 let backupB64 = "";
 let photoId = "";
-const today = "2026-11-17";
+const today = kstDaysAgo(0);
 
 afterAll(async () => {
   await (await getDb()).close();
@@ -70,7 +70,7 @@ beforeAll(async () => {
   await svc.executeCommand(field, "submitFieldReport", {
     idempotencyKey: "d86-r1",
     siteId: "site-a",
-    reportDate: "2026-11-16",
+    reportDate: kstDaysAgo(1),
     workDone: DEMO_SCENARIO.workDone,
     costs: DEMO_SCENARIO.costs.map((c) => ({ category: c.category, amount: c.amount, forecastImpact: "additional", note: c.note })),
     reason: "design_change",
@@ -142,7 +142,7 @@ describe("D-86 백업 파일로 시작 (빈 시스템 복원)", () => {
     // 돈: 현장별 예상이익·누계, 회사 합계, 월 마감, 점검
     for (const s of sourceView.sites) expect(siteFinancials(v, s.id), s.id).toEqual(siteFinancials(sourceView, s.id));
     expect(portfolioTotals(v)).toEqual(portfolioTotals(sourceView));
-    expect(monthClose(v, "2026-11", today)).toEqual(monthClose(sourceView, "2026-11", today));
+    expect(monthClose(v, today.slice(0, 7), today)).toEqual(monthClose(sourceView, today.slice(0, 7), today));
     const lv = (c: { key: string; level: string }[]) => c.map(({ key, level }) => `${key}:${level}`);
     expect(lv(moneyIntegrity(v, today))).toEqual(lv(moneyIntegrity(sourceView, today)));
     // 회사 전화 · 활동 이력 전체(300건 제한 없이) + 복원 기록

@@ -34,3 +34,6 @@ export async function dropTestDatabase(url: string): Promise<void> {
     await admin.end();
   }
 }
+
+/** 오늘(한국 날짜)에서 n일 전 — 서버 명령은 실제 시계로 날짜를 검사하므로(보고는 60일 전까지) 시험에 날짜를 박아 두면 두 달 뒤 깨진다 (D-106) */
+export const kstDaysAgo = (n: number): string => new Date(Date.now() + 9 * 3_600_000 - n * 86_400_000).toISOString().slice(0, 10);

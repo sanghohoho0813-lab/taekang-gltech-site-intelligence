@@ -18,7 +18,7 @@ import { monthClose, monthCostRows, previousMonth, profitEvents, coProfitDay } f
 import { monthWorkbook } from "./monthWorkbook";
 import { coByEntry } from "./changeOrders";
 import { CATEGORY_LABEL } from "./labels";
-import { fmtMan } from "./format";
+import { fmtMan, fmtMd } from "./format";
 import { retentionOpen } from "./receivables";
 
 export interface IntegrityCheck {
@@ -31,7 +31,6 @@ export interface IntegrityCheck {
 }
 
 const kst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
 
 /** 돈·원가 기록이 있는 가장 이른 달부터 이번 달까지 (월 마감을 모두 더하는 범위) */
 export function moneyMonths(db: DemoDB, today: string): string[] {
@@ -56,6 +55,7 @@ export function moneyMonths(db: DemoDB, today: string): string[] {
 
 export function moneyIntegrity(db: DemoDB, today: string): IntegrityCheck[] {
   const out: IntegrityCheck[] = [];
+  const md = (d: string) => fmtMd(d, today);
   const months = moneyMonths(db, today);
   const reports = months.map((m) => monthClose(db, m, today));
   const thisMonth = reports[reports.length - 1];

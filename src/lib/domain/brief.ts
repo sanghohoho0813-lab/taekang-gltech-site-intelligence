@@ -1,11 +1,12 @@
 /**
  * 아침 알림 (D-72) — 매일 아침 7시 30분 점검이 하루 한 번 보낸다. 같은 내용을 화면 ‘아침 알림 미리보기’도 보여 준다.
- * - 본사(대표·공무): 지난 근무일(월요일이면 토·일) 출근했는데 보고가 없는 현장 + 매일 손댈 처리 대기 (대시보드 ‘처리 대기’와 같은 계산 · 인건비·앱 의견·운영 자료는 빼고)
+ * - 본사(대표·공무): 지난 근무일(쉰 날이 끼면 그날들까지 · 월요일이면 토·일) 출근했는데 보고가 없는 현장 + 매일 손댈 처리 대기 (대시보드 ‘처리 대기’와 같은 계산 · 인건비·앱 의견·운영 자료는 빼고)
  * - 현장 직원: 내 작업지시 중 새 지시·오늘 기한·기한 지남·보완 요청, 본사가 보완을 요청한 내 보고
- * - 할 일이 없으면 보내지 않는다. 일요일은 쉰다. 잠금화면에 보이므로 금액은 넣지 않는다.
+ * - 할 일이 없으면 보내지 않는다. 일요일·공휴일은 쉰다 (D-106). 잠금화면에 보이므로 금액은 넣지 않는다.
  */
 import type { DemoDB } from "./types";
 import { shiftDate } from "./attendance";
+import { isRestDay } from "./holidays";
 import { pendingItems, type PendingKey } from "./pending";
 
 /** 아침 알림에 넣는 처리 대기 — 매일 손댈 것만 (인건비·운영 자료·앱 의견·하자보증은 따로 알리거나 대시보드에서) */
@@ -25,8 +26,8 @@ const SHORT: Partial<Record<PendingKey, string>> = {
 };
 
 const weekday = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
-/** 아침 알림을 쉬는 날 (일요일) */
-export const briefRestDay = (date: string) => weekday(date) === 0;
+/** 아침 알림을 쉬는 날 (일요일·공휴일) */
+export const briefRestDay = isRestDay;
 
 /** 그날 출근(또는 작업 인원 기록)이 있었는데 현장 보고가 없는 진행 중 현장 (엑셀로 옮긴 기록은 보고로 치지 않음) */
 /** 본사(대표·공무)가 현장 상세에서 넣은 보고·비용 — 현장 보고로 세지 않는다 (D-84 공무 점검 — 본사가 넣은 비용 때문에 보고 없는 현장이 가려지던 문제) */
@@ -63,9 +64,14 @@ const WD = ["일", "월", "화", "수", "목", "금", "토"];
 /** 11/07(토) */
 export const shortDay = (date: string) => `${date.slice(5, 7)}/${date.slice(8, 10)}(${WD[weekday(date)]})`;
 
-/** 아침 알림이 돌아볼 날 — 어제, 월요일이면 토·일 둘 다 (일요일 출근을 놓치지 않게 · D-72 점검 반영) */
+/**
+ * 아침 알림이 돌아볼 날 — 어제, 월요일이면 토·일 둘 다 (일요일 출근을 놓치지 않게 · D-72 점검 반영).
+ * 공휴일에도 알림을 쉬므로(D-106) 지난 알림 뒤로 지나간 날을 모두 본다: 1월 2일이면 12월 31일·1월 1일.
+ */
 export function briefLookback(today: string): string[] {
-  return weekday(today) === 1 ? [shiftDate(today, -2), shiftDate(today, -1)] : [shiftDate(today, -1)];
+  const out = [shiftDate(today, -1)];
+  while (isRestDay(out[0]) && out.length < 14) out.unshift(shiftDate(out[0], -1));
+  return out;
 }
 
 /**
@@ -94,7 +100,9 @@ export function hqBrief(db: DemoDB, today: string, live: boolean): HqBrief {
     }
   }
   const sites = missingNames.size;
-  const when = days.length > 1 ? `주말(${days.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join("·")})` : shortDay(days[0]);
+  const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+  // 토·일이면 ‘주말’, 공휴일이 끼면 ‘12/31~1/1’
+  const when = days.length === 1 ? shortDay(days[0]) : days.length === 2 && weekday(today) === 1 ? `주말(${days.map(md).join("·")})` : `${md(days[0])}~${md(days[days.length - 1])}`;
   const head = sites ? `${when} 보고 없는 현장 ${sites}곳(${[...missingNames].join("·")})` : "";
   const title = sites && pending ? `오늘 아침: 보고 없는 현장 ${sites}곳 · 처리 대기 ${pending}건` : sites ? `오늘 아침: 보고 없는 현장 ${sites}곳` : `오늘 아침 처리 대기 ${pending}건`;
   return { lines, total: sites + pending, title, body: clip([head, parts.length ? `처리 대기 — ${parts.join(" · ")}` : ""].filter(Boolean).join(" / ")) };

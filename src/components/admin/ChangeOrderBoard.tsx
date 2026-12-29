@@ -18,14 +18,14 @@ import { run } from "@/lib/data/store";
 import { siteFinancials } from "@/lib/domain/calc";
 import { shiftDate } from "@/lib/domain/attendance";
 import { CATEGORY_LABEL, COST_CATEGORIES, CO_STATUS_LABEL, REASON_LABEL } from "@/lib/domain/labels";
-import { fmtDate, fmtEok, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtEok, fmtMan, fmtMd, fmtPct, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { APPROVAL_BASIS_LABEL, CO_LOG_LABEL, CO_REVIEW_STALE_DAYS, approvalBasisText, coBoard, coStageText, type CoRow } from "@/lib/domain/changeOrders";
 import type { ChangeOrder, ChangeOrderLog, CostCategory, CostEntry, DemoDB, EvidenceDocType } from "@/lib/domain/types";
 import { IS_LIVE } from "@/lib/mode";
 import { EvidenceRow, EvidenceUploadModal, PaperKeptModal } from "./CoEvidence";
 
-const md = (d: string) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
+const md = (d: string) => fmtMd(d);
 const digits = (v: string) => v.replace(/[^\d]/g, "");
 const commas = (v: string) => (digits(v) ? Number(digits(v)).toLocaleString("ko-KR") : "");
 const siteName = (db: DemoDB, id: string) => db.sites.find((s) => s.id === id)?.shortName ?? "";

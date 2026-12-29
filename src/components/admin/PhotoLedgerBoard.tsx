@@ -13,7 +13,7 @@ import { PHOTO_KIND_LABEL, photoLedger, type LedgerEntry } from "@/lib/domain/ph
 import { repairPhotoIds } from "@/lib/domain/partnerFeed";
 import { shiftDate } from "@/lib/domain/attendance";
 import { monthBounds, previousMonth } from "@/lib/domain/monthClose";
-import { fmtDate, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtMd, todayIso } from "@/lib/domain/format";
 import { IS_LIVE } from "@/lib/mode";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, EmptyState, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
@@ -173,7 +173,7 @@ export function PhotoLedgerBoard() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={e.photo.dataUrl} alt={e.text} loading="lazy" className="aspect-[4/3] w-full object-cover" />
                     <span className="block truncate px-1.5 py-1 text-[0.72rem] text-ink-2">
-                      <span className="num">{e.date.slice(5).replace("-", "/")}</span> · {PHOTO_KIND_LABEL[e.kind]}
+                      <span className="num">{fmtMd(e.date)}</span> · {PHOTO_KIND_LABEL[e.kind]}
                     </span>
                   </button>
                   {repair.has(e.photo.id) ? (

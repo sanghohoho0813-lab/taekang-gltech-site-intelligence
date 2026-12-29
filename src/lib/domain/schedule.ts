@@ -7,6 +7,7 @@
  */
 import type { DemoDB, Site, SiteStage } from "./types";
 import { shiftDate } from "./attendance";
+import { isRestDay } from "./holidays";
 
 const DAY = 86_400_000;
 const days = (a: string, b: string) => Math.round((new Date(`${b}T00:00:00Z`).getTime() - new Date(`${a}T00:00:00Z`).getTime()) / DAY);
@@ -40,7 +41,7 @@ export interface SitePlan {
   /** 현장경비 실행예산 기준 하루 경비 (원) — 금액 권한이 없으면 0 */
   dailyOverhead: number;
   delayCost: number;
-  /** 최근 14일 중 출근 기록이 하나도 없는 날 (출퇴근 기록을 쓰기 시작한 뒤, 일요일 제외) */
+  /** 최근 14일 중 출근 기록이 하나도 없는 날 (출퇴근 기록을 쓰기 시작한 뒤, 일요일·공휴일 제외) */
   noAttendanceDays: string[];
 }
 
@@ -103,7 +104,7 @@ export function sitePlan(db: DemoDB, site: Site, today: string): SitePlan {
   };
 }
 
-/** 진행 중인 공정이 있는데 아무도 출근하지 않은 날 (출퇴근 기록을 쓰기 시작한 날부터, 일요일 제외, 오늘 제외) */
+/** 진행 중인 공정이 있는데 아무도 출근하지 않은 날 (출퇴근 기록을 쓰기 시작한 날부터, 일요일·공휴일 제외 · D-106, 오늘 제외) */
 export function noAttendanceDays(db: DemoDB, site: Site, today: string, window = 14): string[] {
   const recs = (db.attendance ?? []).filter((r) => r.siteId === site.id);
   if (recs.length === 0) return [];
@@ -112,7 +113,7 @@ export function noAttendanceDays(db: DemoDB, site: Site, today: string, window =
   for (let i = window; i >= 1; i--) {
     const d = shiftDate(today, -i);
     if (d < first || d < site.startDate || d > site.endDate) continue;
-    if (new Date(`${d}T00:00:00Z`).getUTCDay() === 0) continue;
+    if (isRestDay(d)) continue;
     const active = site.stages.length === 0 || site.stages.some((st) => st.startDate <= d && d <= st.endDate && st.progressPct < 100);
     if (active && !recs.some((r) => r.workDate === d)) out.push(d);
   }

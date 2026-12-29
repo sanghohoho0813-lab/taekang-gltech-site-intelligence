@@ -14,7 +14,7 @@ import { dispatch, useDb } from "@/lib/data/store";
 import { CommandError, errorMessage } from "@/lib/data/commands";
 import { submitIntake } from "@/lib/data/intakeCommands";
 import { IS_LIVE } from "@/lib/mode";
-import { fmtDateTime } from "@/lib/domain/format";
+import { fmtDateTimeShort } from "@/lib/domain/format";
 import { INTAKE_CONTACT_KEEP_DAYS, INTAKE_MAX_PHOTOS, INTAKE_TOKEN_RE, intakeFullToday, intakeState, normalizePhone, tokenHash, type IntakeFormView } from "@/lib/domain/intake";
 import { Button, cx, inputCls } from "@/components/ui/primitives";
 import { CallButton, CallHint, PublicLoading, PublicMessage, PublicShell } from "@/components/intake/PublicShell";
@@ -343,7 +343,7 @@ function IntakeForm({ token, view }: { token: string; view: IntakeFormView }) {
               <span className="min-w-0 flex-1">
                 <b className="num">접수 번호 {m.no}</b>
                 <span className="block text-[0.82rem] text-ink-2 [overflow-wrap:anywhere]">
-                  {m.location} · {fmtDateTime(m.at).slice(5)}
+                  {m.location} · {fmtDateTimeShort(m.at)}
                 </span>
               </span>
               <span className="shrink-0 whitespace-nowrap font-bold text-theme-ink">진행 보기</span>

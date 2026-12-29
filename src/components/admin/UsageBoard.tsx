@@ -33,7 +33,7 @@ export function UsageBoard() {
   const overdue = u.response.reduce((a, r) => a + r.overdue, 0);
   const report = u.response.find((r) => r.key === "report")!;
   const csv = () => {
-    const head = ["이름", "직함", "상태", "집계 시작", "작업일(월~토)", "출근 기록일", "출근 기록률", "퇴근까지 찍은 날", "보고일", "보고율(출근일 중)", "보고 수", "사진 있는 보고", "작업 인원 보고일", "받은 작업지시", "끝낸 작업지시", "지시 확인까지(시간, 중앙값)", "근태 수정 요청", "마지막 기록", "확인할 점", "휴대폰 점검", "휴대폰 점검일", "휴대폰·브라우저"];
+    const head = ["이름", "직함", "상태", "집계 시작", "작업일(월~토·공휴일 제외)", "출근 기록일", "출근 기록률", "퇴근까지 찍은 날", "보고일", "보고율(출근일 중)", "보고 수", "사진 있는 보고", "작업 인원 보고일", "받은 작업지시", "끝낸 작업지시", "지시 확인까지(시간, 중앙값)", "근태 수정 요청", "마지막 기록", "확인할 점", "휴대폰 점검", "휴대폰 점검일", "휴대폰·브라우저"];
     const rows = u.field.map((f) => [f.user.name, f.user.title, ADOPTION_LABEL[f.status], f.since ?? "", f.workdays, f.attendDays, pct(f.attendRate), f.outDays, f.reportDays, pct(f.reportRate), f.reports, f.photoReports, f.crewDays, f.ordersAssigned, f.ordersDone, f.orderAckHours === null ? "" : Math.round(f.orderAckHours * 10) / 10, f.fixRequests, f.lastAt ?? "", f.notes.join(" / "), ...deviceCols(db.deviceChecks?.find((c) => c.userId === f.user.id))]);
     const resp = [[], ["본사 응답", "중앙값(시간)", "처리 건수", "미처리", "기준 초과 미처리", "기준(시간)"], ...u.response.map((r) => [r.label, r.medianHours === null ? "" : Math.round(r.medianHours * 10) / 10, r.n, r.open, r.overdue, r.targetHours])];
     downloadCsv(`사용현황_${from}_${to}.csv`, toCsv([[`기간 ${from} ~ ${to}`], head, ...rows, ...resp]));
@@ -62,7 +62,7 @@ export function UsageBoard() {
       />
       <div className="grid grid-cols-2 gap-3 @min-[900px]:grid-cols-4">
         <Tile label="정착한 현장 직원" value={`${u.settled} / ${u.field.length}명`} sub="출근 기록 80%↑ · 보고 60%↑" testId="usage-settled" />
-        <Tile label="평균 출근 기록률" value={pct(avgAttend)} sub="월~토 작업일 기준" />
+        <Tile label="평균 출근 기록률" value={pct(avgAttend)} sub="월~토 작업일 기준 (공휴일 제외)" />
         <Tile label="현장 보고 확인까지" value={fmtHours(report.medianHours)} sub={`중앙값 · ${report.n}건 확인`} />
         <Link href="/orders" className="block rounded-2xl focus-visible:outline-2">
           <Tile label="기준 시간 넘긴 미처리" value={`${overdue}건`} sub="보고·근태 24시간, 고객 요청 48시간 · 눌러서 처리" tone={overdue ? "err" : undefined} testId="usage-overdue" />
@@ -100,7 +100,7 @@ export function UsageBoard() {
       </Card>
 
       <Notice tone="info" title="판단 기준 (규칙 기반 · 사람 평가용 아님)">
-        정착 = 출근 기록률 80% 이상이면서 출근한 날의 60% 이상 보고. 일부 사용 = 출근 기록 40% 이상이거나 보고·작업 인원 기록이 있음. 작업일은 월~토와 실제로 일한 일요일(공휴일 미반영)이고, 그 사람의 첫 기록일부터 셉니다. 숫자가 낮으면 사용 교육·휴대폰 설정부터 확인하세요. 로그인 기록이 아니라 실제로 남긴 업무 기록만 봅니다.
+        정착 = 출근 기록률 80% 이상이면서 출근한 날의 60% 이상 보고. 일부 사용 = 출근 기록 40% 이상이거나 보고·작업 인원 기록이 있음. 작업일은 월~토(공휴일 제외)와 실제로 일한 일요일·공휴일이고, 그 사람의 첫 기록일부터 셉니다. 숫자가 낮으면 사용 교육·휴대폰 설정부터 확인하세요. 로그인 기록이 아니라 실제로 남긴 업무 기록만 봅니다.
       </Notice>
     </PageBody>
   );

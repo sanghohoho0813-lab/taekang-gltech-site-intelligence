@@ -135,7 +135,7 @@ function SiteSchedule({ p, canSeeMoney, today }: { p: SitePlan; canSeeMoney: boo
         )}
         {p.noAttendanceDays.length > 0 && (
           <p className="rounded-xl bg-warn-bg px-3 py-2 text-[0.84rem]" data-testid="sched-gap">
-            최근 14일 중 공정이 진행 중인데 <b>출근 기록이 없는 날 {p.noAttendanceDays.length}일</b>: {p.noAttendanceDays.map((d) => d.slice(5).replace("-", "/")).join(", ")} ·{" "}
+            최근 14일 중 (일요일·공휴일 제외) 공정이 진행 중인데 <b>출근 기록이 없는 날 {p.noAttendanceDays.length}일</b>: {p.noAttendanceDays.map((d) => `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`).join(", ")} ·{" "}
             <Link href="/attendance" className="font-semibold text-theme-ink underline">
               출퇴근 현황
             </Link>

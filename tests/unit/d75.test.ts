@@ -37,7 +37,7 @@ describe("하자 처리 이력 (시간순 한 줄씩)", () => {
     expect([...ev].sort((a, b) => a.at.localeCompare(b.at))).toEqual(ev);
     // 누가·무엇을
     const order = ev.find((e) => e.label === "작업지시")!;
-    expect(order.detail).toContain("기한 11/07");
+    expect(order.detail).toContain("기한 11/7");
     expect(order.detail).toContain("담당 ");
     expect(ev.find((e) => e.label === "보수 완료 보고")!.detail).toBe("실리콘 재시공");
     expect(ev.find((e) => e.label === "보수 완료 회신")!.detail).toBe("보수를 마쳤습니다.");

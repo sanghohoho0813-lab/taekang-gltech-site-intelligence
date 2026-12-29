@@ -9,6 +9,7 @@ import { Sunrise } from "lucide-react";
 import { run } from "@/lib/data/store";
 import { errorMessage } from "@/lib/data/commands";
 import { fmtDate, todayIso } from "@/lib/domain/format";
+import { restDayName } from "@/lib/domain/holidays";
 import { briefRestDay, fieldBriefs, hqBrief } from "@/lib/domain/brief";
 import { DEFAULT_SETTINGS, type DemoDB } from "@/lib/domain/types";
 import { IS_LIVE } from "@/lib/mode";
@@ -38,7 +39,7 @@ export function MorningBriefCard({ db }: { db: DemoDB }) {
     <Card data-testid="brief-card" data-on={on ? "1" : "0"}>
       <CardHeader
         title="아침 알림 (매일 아침 7시 30분)"
-        sub="본사: 지난 근무일 보고 없는 현장 + 매일 손댈 처리 대기 (인건비·앱 의견·운영 자료는 대시보드에서) · 현장 직원: 새 지시·오늘 기한 작업지시·보완 요청 · 할 일이 없으면 보내지 않음 · 일요일 쉼 · 금액 없음"
+        sub="본사: 지난 근무일 보고 없는 현장 + 매일 손댈 처리 대기 (인건비·앱 의견·운영 자료는 대시보드에서) · 현장 직원: 새 지시·오늘 기한 작업지시·보완 요청 · 할 일이 없으면 보내지 않음 · 일요일·공휴일 쉼 · 금액 없음"
         right={
           <button
             type="button"
@@ -70,7 +71,7 @@ export function MorningBriefCard({ db }: { db: DemoDB }) {
           {on && briefRestDay(today) && (
             <>
               {" "}
-              <Badge tone="neutral">오늘은 일요일 — 쉼</Badge>
+              <Badge tone="neutral">오늘은 {restDayName(today)} — 쉼</Badge>
             </>
           )}
         </p>

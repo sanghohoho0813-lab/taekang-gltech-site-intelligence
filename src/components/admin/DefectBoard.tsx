@@ -10,7 +10,7 @@ import { useSearchParams } from "next/navigation";
 import { AlarmClock, ChevronDown, CircleCheck, Hourglass, PhoneIncoming, Printer, QrCode, Send, Trash2, Undo2, Wrench } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { DEFECT_HQ_TODO, DEFECT_NEXT_LABEL, defectLedger, defectRows, defectStats, defectTimeline, repairingLabel, type DefectRow } from "@/lib/domain/defects";
-import { fmtDate, fmtDateTime, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTimeShort, fmtMd, todayIso } from "@/lib/domain/format";
 import { shiftDate } from "@/lib/domain/attendance";
 import { IS_LIVE } from "@/lib/mode";
 import { DEFECT_WARRANTY_LABEL, WARRANTY_LABEL, warrantyClientLine, warrantyLine, warrantyStatus } from "@/lib/domain/warranty";
@@ -41,7 +41,7 @@ const daysText = (r: DefectRow, today: string) =>
     : r.repairedDate
       ? r.days === 0 ? "접수 당일 보수" : `보수까지 ${r.days}일`
       : r.firstReceivedDate
-        ? `처음 접수 ${fmtDate(r.firstReceivedDate).slice(5)} · ${daysBetween(r.firstReceivedDate, today)}일째`
+        ? `처음 접수 ${fmtMd(r.firstReceivedDate, today)} · ${daysBetween(r.firstReceivedDate, today)}일째`
         : r.days === 0 ? "오늘 접수" : `${r.days}일째`;
 /** 접수자가 적은 글의 앞부분이 제목이면(링크·전화 접수) 제목을 따로 찍지 않는다 (점검 11차) */
 const titleIsDescStart = (req: PartnerRequest) => {
@@ -351,7 +351,6 @@ function ReviewButton({ req }: { req: PartnerRequest }) {
 function DefectDetail({ db, row, onReply, onCheck }: { db: DemoDB; row: DefectRow; onReply: () => void; onCheck: () => void }) {
   const r = row.req;
   const events = defectTimeline(db, r);
-  const thisYear = todayIso().slice(0, 4);
   // 끝난 작업지시의 사진만 (보완 요청으로 되돌린 시도의 사진은 ‘완료 사진’이 아니다) · 회신에 이미 보낸 사진은 한 번만 (점검 11차)
   const woDone = !!row.wo && (row.wo.status === "done" || row.wo.status === "confirmed");
   const doneOnly = woDone ? (row.wo!.donePhotoIds ?? []).filter((id) => !(r.replyPhotoIds ?? []).includes(id)) : [];
@@ -413,7 +412,7 @@ function DefectDetail({ db, row, onReply, onCheck }: { db: DemoDB; row: DefectRo
               <span className={cx("mt-1.5 size-2 shrink-0 rounded-full", TONE_DOT[e.tone])} aria-hidden />
               <span className="min-w-0">
                 {/* 올해가 아니면 연도까지 */}
-                <span className="num text-ink-3">{e.at.slice(0, 4) === thisYear ? fmtDateTime(e.at).slice(5) : fmtDateTime(e.at)}</span> <b className="text-ink">{e.past ? `(앞 접수) ${e.label}` : e.label}</b>
+                <span className="num text-ink-3">{fmtDateTimeShort(e.at)}</span> <b className="text-ink">{e.past ? `(앞 접수) ${e.label}` : e.label}</b>
                 {e.who && <span className="text-ink-2"> · {e.who}</span>}
                 {e.detail && <span className="block text-ink-2 [overflow-wrap:anywhere]">{e.detail}</span>}
               </span>

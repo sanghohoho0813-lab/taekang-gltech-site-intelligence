@@ -4,6 +4,7 @@
  */
 import type { AttendanceRecord, DemoDB, FieldReport, Site } from "./types";
 import { todayIso } from "./format";
+import { isRestDay } from "./holidays";
 
 export type AttendanceFlagKind = "outside" | "no_location" | "weak" | "nosite" | "shared_device" | "same_spot" | "no_checkout" | "missing" | "no_qr" | "sent_later" | "overlap";
 
@@ -95,9 +96,11 @@ export function dayFlags(db: DemoDB, date: string, now = new Date()): Attendance
   if (date < todayIso(now)) {
     for (const r of records.filter((x) => !x.outAt)) flags.push({ kind: "no_checkout", userId: r.userId, siteId: r.siteId, recordId: r.id, workDate: r.workDate, text: `${name(r.userId)} — ${r.workDate.replace(/-/g, ".")} 퇴근 기록이 없습니다 (근무 시간 확인 필요)` });
   }
-  // 미출근 (오늘만, 현장 담당인데 출근 기록 없음)
+  // 미출근 (오늘만, 현장 담당인데 출근 기록 없음) — 일요일·공휴일에는 그 현장에 출근한 사람이 있을 때만 (쉬는 날마다 모두 ‘미출근’으로 뜨던 문제 · D-106)
   if (date === todayIso(now)) {
+    const rest = isRestDay(date);
     for (const s of db.sites.filter((x) => x.status === "active")) {
+      if (rest && !records.some((r) => r.siteId === s.id)) continue;
       for (const u of siteCrew(db, s, date)) {
         // 다른 담당 현장에 출근했으면 미출근이 아니다
         if (!records.some((r) => r.userId === u)) flags.push({ kind: "missing", userId: u, siteId: s.id, workDate: date, text: `${name(u)} — ${s.shortName} 출근 기록이 아직 없습니다` });

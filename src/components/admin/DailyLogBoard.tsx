@@ -9,6 +9,7 @@ import { shiftDate } from "@/lib/domain/attendance";
 import { fmtQty, MOVE_LABEL } from "@/lib/domain/material";
 import { CATEGORY_LABEL } from "@/lib/domain/labels";
 import { fmtDate, fmtDateTime, todayIso } from "@/lib/domain/format";
+import { holidayName, isRestDay } from "@/lib/domain/holidays";
 import { IS_LIVE } from "@/lib/mode";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Button, Card, EmptyState, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
@@ -392,15 +393,15 @@ function WeekDoc({ w, today }: { w: WeeklyLog; today: string }) {
           </thead>
           <tbody>
             {w.days.map((d) => (
-              // 일요일은 일한 기록이 없을 때만 흐리게 (일요일 작업이 흐리게 보이던 문제 · D-72 점검 반영)
-              <tr key={d.date} className={(d.weekday === "일" && !d.crewTotal && !d.staff && !d.reports) || d.date > today ? "text-ink-3" : ""} data-future={d.date > today ? "1" : "0"}>
+              // 쉬는 날(일요일·공휴일)은 일한 기록이 없을 때만 흐리게 (일요일 작업이 흐리게 보이던 문제 · D-72 점검 반영)
+              <tr key={d.date} className={(isRestDay(d.date) && !d.crewTotal && !d.staff && !d.reports) || d.date > today ? "text-ink-3" : ""} data-future={d.date > today ? "1" : "0"}>
                 <td className={cx(td, "num")}>
                   {d.date.slice(5).replace("-", "/")} ({d.weekday})
                 </td>
                 <td className={cx(td, "num text-right")}>{d.crewTotal || "—"}</td>
                 <td className={cx(td, "num text-right")}>{d.staff || "—"}</td>
                 <td className={cx(td, "num text-right")}>{d.photos || "—"}</td>
-                <td className={td}>{d.date > today ? <span className="text-ink-3">예정</span> : d.work || (d.reports ? "" : <span className="text-ink-3">보고 없음</span>)}</td>
+                <td className={td}>{d.date > today ? <span className="text-ink-3">예정</span> : d.work || (d.reports ? "" : <span className="text-ink-3">{holidayName(d.date) ? `보고 없음 · ${holidayName(d.date)}` : "보고 없음"}</span>)}</td>
               </tr>
             ))}
           </tbody>

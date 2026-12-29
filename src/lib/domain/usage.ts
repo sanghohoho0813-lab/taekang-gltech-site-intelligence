@@ -1,10 +1,11 @@
 /**
  * 사용 현황 (계약 4단계 ‘실사용 검증’) — 현장 직원이 실제로 쓰는지, 본사가 제때 응답하는지 (결정론적 규칙, AI 아님)
  * - 로그인 기록이 아니라 실제로 남긴 업무 기록(출퇴근·보고·작업 인원·지시 처리)으로 판단한다
- * - 작업일 = 월~토 + 실제로 일한 일요일 (공휴일 미반영), 그 사람의 첫 기록일부터 센다 (늦게 합류한 사람을 불리하게 보지 않음)
+ * - 작업일 = 월~토(공휴일 제외 · D-106) + 실제로 일한 일요일·공휴일, 그 사람의 첫 기록일부터 센다 (늦게 합류한 사람을 불리하게 보지 않음)
  */
 import type { DemoDB, DemoUser } from "./types";
 import { isOpenShift, shiftDate } from "./attendance";
+import { isRestDay } from "./holidays";
 
 export type Adoption = "settled" | "partial" | "none";
 
@@ -69,10 +70,10 @@ export function median(xs: number[]): number | null {
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
-/** 월~토 작업일 수 (from~to 포함) */
+/** 작업일 수 — 월~토, 공휴일 제외 (from~to 포함) */
 export function workdaysBetween(from: string, to: string): number {
   let n = 0;
-  for (let d = from; d <= to; d = shiftDate(d, 1)) if (new Date(`${d}T12:00:00Z`).getUTCDay() !== 0) n += 1;
+  for (let d = from; d <= to; d = shiftDate(d, 1)) if (!isRestDay(d)) n += 1;
   return n;
 }
 
@@ -91,9 +92,9 @@ export function fieldUsage(db: DemoDB, user: DemoUser, from: string, to: string)
   const since = firstDay ? (firstDay > from ? firstDay : from) : null;
   const attendDates = new Set(att.map((r) => r.workDate));
   const attendDays = attendDates.size;
-  // 일요일에 실제로 일한 날은 작업일로 더한다 (출근 기록일이 작업일보다 많아지지 않게)
-  const sundayWorked = [...attendDates].filter((d) => new Date(`${d}T12:00:00Z`).getUTCDay() === 0).length;
-  const workdays = since ? workdaysBetween(since, to) + sundayWorked : 0;
+  // 쉬는 날(일요일·공휴일)에 실제로 일한 날은 작업일로 더한다 (출근 기록일이 작업일보다 많아지지 않게)
+  const restWorked = [...attendDates].filter(isRestDay).length;
+  const workdays = since ? workdaysBetween(since, to) + restWorked : 0;
   const outDays = new Set(att.filter((r) => r.outAt).map((r) => r.workDate)).size;
   const reportDays = new Set(reports.map((r) => r.reportDate)).size;
   const ackHours = orders.map((w) => {

@@ -7,7 +7,7 @@ import type { RiskSignal } from "@/lib/domain/types";
 import * as C from "./commands";
 import { reconcileProfit } from "./profitLedger";
 import { CATEGORY_LABEL } from "@/lib/domain/labels";
-import { fmtMan } from "@/lib/domain/format";
+import { fmtMan, fmtMd, todayIso } from "@/lib/domain/format";
 import * as A from "./adminCommands";
 import * as T from "./attendanceCommands";
 import * as O from "./opsCommands";
@@ -34,17 +34,17 @@ const entryLabel = (db: DemoDB, id: string) => {
   return e ? `${CATEGORY_LABEL[e.category]} ${fmtMan(e.amount)}${e.note ? ` ${e.note.slice(0, 30)}` : ""}` : "원가";
 };
 /** 발주처 공제가 ‘이익을 바꾼 일’에 남는 글 (D-89) */
-const adjText = (w: { kind?: string; deductionType?: string; amount?: number; note?: string }, date?: string) =>
-  `발주처 공제 — ${DEDUCTION_LABEL[(w.deductionType ?? "other") as keyof typeof DEDUCTION_LABEL] ?? "공제"} ${typeof w.amount === "number" ? fmtMan(w.amount) : ""}${date ? ` (${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))})` : ""}${w.note ? ` · ${String(w.note).slice(0, 40)}` : ""}`.replace(/\s+/g, " ").trim();
-const withheldLabel = (_db: DemoDB, a: MN.PaymentInput, _siteId: string) => (a?.withheld ? adjText(a.withheld, a.receivedDate) : "입금 등록");
-const adjLabel = (a: MN.AdjustmentInput) => adjText(a ?? {}, a?.date);
-const voidAdjLabel = (db: DemoDB, a: { id: string; reason: string }) => {
+const adjText = (w: { kind?: string; deductionType?: string; amount?: number; note?: string }, ctx: Ctx, date?: string) =>
+  `발주처 공제 — ${DEDUCTION_LABEL[(w.deductionType ?? "other") as keyof typeof DEDUCTION_LABEL] ?? "공제"} ${typeof w.amount === "number" ? fmtMan(w.amount) : ""}${date ? ` (${fmtMd(date, todayIso(ctx.now))})` : ""}${w.note ? ` · ${String(w.note).slice(0, 40)}` : ""}`.replace(/\s+/g, " ").trim();
+const withheldLabel = (_db: DemoDB, a: MN.PaymentInput, _siteId: string, ctx: Ctx) => (a?.withheld ? adjText(a.withheld, ctx, a.receivedDate) : "입금 등록");
+const adjLabel = (a: MN.AdjustmentInput, ctx: Ctx) => adjText(a ?? {}, ctx, a?.date);
+const voidAdjLabel = (db: DemoDB, a: { id: string; reason: string }, ctx: Ctx) => {
   const x = (db.receivableAdjustments ?? []).find((r) => r.id === a?.id);
-  return x ? `공제 취소 — ${adjText(x, x.date).replace(/^발주처 공제 — /, "")}${typeof a.reason === "string" && a.reason.trim() ? ` (${a.reason.trim().slice(0, 40)})` : ""}` : "공제 취소";
+  return x ? `공제 취소 — ${adjText(x, ctx, x.date).replace(/^발주처 공제 — /, "")}${typeof a.reason === "string" && a.reason.trim() ? ` (${a.reason.trim().slice(0, 40)})` : ""}` : "공제 취소";
 };
-const voidLinkedLabel = (db: DemoDB, a: MN.VoidMoneyInput) => {
+const voidLinkedLabel = (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => {
   const x = (db.receivableAdjustments ?? []).find((r) => r.paymentId === a?.id && !r.voidedAt && r.kind === "deduction");
-  return x ? `공제 취소 — ${adjText(x, x.date).replace(/^발주처 공제 — /, "")} (입금 취소와 함께)` : "입금 취소";
+  return x ? `공제 취소 — ${adjText(x, ctx, x.date).replace(/^발주처 공제 — /, "")} (입금 취소와 함께)` : "입금 취소";
 };
 const contractLabel = (db: DemoDB, siteId: string, a: A.SaveSiteInput) => {
   const before = db.contracts.find((c) => c.siteId === siteId)?.contractAmount;
@@ -79,12 +79,12 @@ export const COMMANDS = {
   updateChangeOrderEvidence: (db: DemoDB, a: CO.UpdateEvidenceInput, ctx: Ctx) => CO.updateChangeOrderEvidence(db, a, ctx),
   addBilling: (db: DemoDB, a: Parameters<typeof C.addBilling>[1], ctx: Ctx) => C.addBilling(db, a, ctx),
   // 입금 + 발주처가 뗀 금액(유보금·공제) · 기성·입금 취소 · 유보금 받음 (D-89) — 공제는 예상이익을 줄이므로 ‘이익을 바꾼 일’에 남긴다
-  addPayment: (db: DemoDB, a: MN.PaymentInput, ctx: Ctx) => R(db, MN.addPayment(db, a, ctx), ctx, (siteId) => withheldLabel(db, a, siteId), undefined, [a?.siteId]),
-  addReceivableAdjustment: (db: DemoDB, a: MN.AdjustmentInput, ctx: Ctx) => R(db, MN.addReceivableAdjustment(db, a, ctx), ctx, () => adjLabel(a), undefined, [a?.siteId]),
-  voidReceivableAdjustment: (db: DemoDB, a: { id: string; reason: string; idempotencyKey?: string }, ctx: Ctx) => R(db, MN.voidReceivableAdjustment(db, a, ctx), ctx, () => voidAdjLabel(db, a), undefined, [(db.receivableAdjustments ?? []).find((x) => x.id === a?.id)?.siteId]),
+  addPayment: (db: DemoDB, a: MN.PaymentInput, ctx: Ctx) => R(db, MN.addPayment(db, a, ctx), ctx, (siteId) => withheldLabel(db, a, siteId, ctx), undefined, [a?.siteId]),
+  addReceivableAdjustment: (db: DemoDB, a: MN.AdjustmentInput, ctx: Ctx) => R(db, MN.addReceivableAdjustment(db, a, ctx), ctx, () => adjLabel(a, ctx), undefined, [a?.siteId]),
+  voidReceivableAdjustment: (db: DemoDB, a: { id: string; reason: string; idempotencyKey?: string }, ctx: Ctx) => R(db, MN.voidReceivableAdjustment(db, a, ctx), ctx, () => voidAdjLabel(db, a, ctx), undefined, [(db.receivableAdjustments ?? []).find((x) => x.id === a?.id)?.siteId]),
   releaseRetention: (db: DemoDB, a: { id: string; date: string; amount: number; idempotencyKey?: string }, ctx: Ctx) => MN.releaseRetention(db, a, ctx),
   // 입금과 함께 넣은 공제를 같이 취소하면 예상이익이 돌아온다 → ‘이익을 바꾼 일’에 남김 (그 밖의 취소는 이익이 그대로라 남는 것 없음)
-  voidMoneyRecord: (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => R(db, MN.voidMoneyRecord(db, a, ctx), ctx, () => voidLinkedLabel(db, a), undefined, [(a?.kind === "billing" ? db.billings : db.payments).find((x) => x.id === a?.id)?.siteId]),
+  voidMoneyRecord: (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => R(db, MN.voidMoneyRecord(db, a, ctx), ctx, () => voidLinkedLabel(db, a, ctx), undefined, [(a?.kind === "billing" ? db.billings : db.payments).find((x) => x.id === a?.id)?.siteId]),
   setThresholds: (db: DemoDB, a: RiskThresholds, ctx: Ctx) => C.setThresholds(db, a, ctx),
   importCostRows: (db: DemoDB, a: { rows: C.CsvCostRow[]; idempotencyKey: string }, ctx: Ctx) => R(db, C.importCostRows(db, a.rows, a.idempotencyKey, ctx), ctx, "원가 가져오기"),
   importData: (db: DemoDB, a: I.ImportDataInput, ctx: Ctx) => R(db, I.importData(db, a, ctx), ctx, "자료 가져오기"),

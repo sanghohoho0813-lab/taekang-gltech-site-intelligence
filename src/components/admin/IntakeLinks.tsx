@@ -15,7 +15,7 @@ import { run } from "@/lib/data/store";
 import { userLabel } from "@/lib/data/hooks";
 import { errorMessage } from "@/lib/data/commands";
 import { DISCARD_REASONS, type DiscardReason } from "@/lib/data/intakeCommands";
-import { fmtDate, fmtDateTime, fmtRelative } from "@/lib/domain/format";
+import { fmtDate, fmtDateTimeShort, fmtRelative } from "@/lib/domain/format";
 import { INTAKE_CONTACT_KEEP_DAYS, INTAKE_DAILY_LIMIT, INTAKE_MAX_OPEN_PER_SITE, intakeCanConfirm, intakeContactLabel, intakeFullToday, intakeState, intakeVia, intakesOf, telHref } from "@/lib/domain/intake";
 import type { DefectIntake, DemoDB, PartnerRequest } from "@/lib/domain/types";
 import { uid } from "@/lib/domain/ids";
@@ -184,7 +184,7 @@ export function IntakeCard({ db, siteId }: { db: DemoDB; siteId: string }) {
         <p className={cx("num text-[0.84rem]", i.count ? "font-bold text-theme-ink" : "text-ink-3")} data-testid="intake-count">
           {i.count ? `접수 ${i.count}건` : "접수 없음"}
           {!!i.voided && <span className="font-normal text-ink-3"> · 버림 {i.voided}</span>}
-          {i.lastAt && <span className="font-normal text-ink-3"> · 마지막 {fmtDateTime(i.lastAt).slice(5)}</span>}
+          {i.lastAt && <span className="font-normal text-ink-3"> · 마지막 {fmtDateTimeShort(i.lastAt)}</span>}
         </p>
         {open ? (
           <span className="flex flex-wrap gap-2">

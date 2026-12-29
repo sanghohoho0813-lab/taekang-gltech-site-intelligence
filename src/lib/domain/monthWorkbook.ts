@@ -244,7 +244,7 @@ export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opt
       kst(c.requestedAt),
       submittedByEnd ? kst(c.submittedAt!) : "",
       decidedByEnd ? decided! : "",
-      c.approvalBasis && decidedByEnd ? approvalBasisText(c, coEvidenceOf(db, c.id)) : "",
+      c.approvalBasis && decidedByEnd ? approvalBasisText(c, coEvidenceOf(db, c.id), to) : "",
       [c.decisionNote, c.note].filter(Boolean).join(" · ") + later,
       approvedHere === null ? "" : n(approvedHere),
       evidenceText(c, c.status === "approved"),

@@ -128,6 +128,20 @@ export function todayIso(now = new Date()): string {
   return dayFmt.format(now);
 }
 
+/**
+ * 짧은 날짜 — ‘11/5’, 기준과 해가 다르면 ‘2026.11.5’ (D-106 · 해가 바뀌면 작년 11/5과 올해 11/5이 같은 글자가 되던 문제).
+ * ref: 기준 날짜(YYYY-MM-DD) 또는 달(YYYY-MM). 안 주면 오늘. 달 마감 문서는 그 달을 기준으로 해 언제 열어도 글이 같다.
+ */
+export function fmtMd(date: string, ref: string = todayIso()): string {
+  const [y, m, d] = [date.slice(0, 4), Number(date.slice(5, 7)), Number(date.slice(8, 10))];
+  return y === ref.slice(0, 4) ? `${m}/${d}` : `${y}.${m}.${d}`;
+}
+/** 시각까지 — ‘11.05 14:20’, 올해가 아니면 ‘2026.11.05 14:20’ */
+export function fmtDateTimeShort(iso: string, ref: string = todayIso()): string {
+  const s = fmtDateTime(iso);
+  return s.slice(0, 4) === ref.slice(0, 4) ? s.slice(5) : s;
+}
+
 export function daysBetween(fromIso: string, to = new Date()): number {
   return Math.floor((to.getTime() - new Date(fromIso).getTime()) / 86_400_000);
 }

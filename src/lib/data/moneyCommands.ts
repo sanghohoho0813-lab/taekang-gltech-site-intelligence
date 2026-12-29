@@ -10,7 +10,7 @@
  */
 import type { DeductionType, DemoDB, PaymentReceived, ReceivableAdjustment } from "@/lib/domain/types";
 import { siteFinancials } from "@/lib/domain/calc";
-import { fmtMan } from "@/lib/domain/format";
+import { fmtMan, fmtMd, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { DEDUCTION_LABEL, adjustmentLabel, deductedTotal, retentionLeft, retentionOpen } from "@/lib/domain/receivables";
 import { CommandError, claimKey, clone, log, nowIso, pastCalendarDate, requireSite, tidyName, touch, validateAmount, type Ctx } from "./commands";
@@ -84,7 +84,7 @@ export function voidMoneyRecord(db0: DemoDB, input: VoidMoneyInput, ctx: Ctx) {
     renumberRounds(db, [rec.siteId]);
     for (const b of db.billings.filter((x) => x.siteId === rec.siteId).sort((x, y) => x.billedDate.localeCompare(y.billedDate))) {
       const was = before.get(b.id);
-      if (was && was !== b.round) renumbered.push(`${Number(b.billedDate.slice(5, 7))}/${Number(b.billedDate.slice(8, 10))} ${was}차→${b.round}차`);
+      if (was && was !== b.round) renumbered.push(`${fmtMd(b.billedDate, todayIso(ctx.now))} ${was}차→${b.round}차`);
     }
   } else {
     db.payments = db.payments.filter((p) => p.id !== rec.id);

@@ -214,7 +214,7 @@ describe("D-88 사용성 점검 반영 — 종이 보관 · 고치기 · 대표�
     const { db: db0, co } = approved("verbal");
     expect(approvalBasisText(co, [])).toBe("구두 승인 (서면 대기)");
     const db = COMMANDS.addChangeOrderEvidence(db0, { coId: co.id, docType: "letter", dataUrl: PDF }, ctx()).db;
-    expect(approvalBasisText(co, db.coEvidence!)).toBe("구두 승인 → 서면 받음 (발주처 공문·메일 · 11/17 올림)");
+    expect(approvalBasisText(co, db.coEvidence!, "2026-11-20")).toBe("구두 승인 → 서면 받음 (발주처 공문·메일 · 11/17 올림)");
   });
 });
 

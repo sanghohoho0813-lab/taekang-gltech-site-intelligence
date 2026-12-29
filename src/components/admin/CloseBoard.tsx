@@ -16,7 +16,7 @@ import { Badge, BriefText, Button, Card, CardHeader, EmptyState, Field, Notice, 
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { LABOR_GAP_WON, laborShort, monthClose, monthCostRows, previousMonth, type CloseItem, type CloseItemKind, type CloseLabor } from "@/lib/domain/monthClose";
-import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtMan, fmtMd, todayIso } from "@/lib/domain/format";
 import { CATEGORY_LABEL, COST_CATEGORIES } from "@/lib/domain/labels";
 import { toCsv } from "@/lib/domain/csv";
 import { siteFinancials } from "@/lib/domain/calc";
@@ -308,7 +308,7 @@ export function CloseBoard() {
                           </span>
                         ) : l.settled ? (
                           <span className="inline-flex flex-wrap items-center gap-1 text-[0.78rem] text-ink-2" data-testid="close-settled">
-                            <Badge tone="ok">정산함</Badge> {fmtMan(l.settled.amount)} · {short(l.settled.date)}자{todayIso(new Date(l.settled.createdAt)) !== l.settled.date ? ` · ${short(todayIso(new Date(l.settled.createdAt)))} 입력` : ""}
+                            <Badge tone="ok">정산함</Badge> {fmtMan(l.settled.amount)} · {fmtMd(l.settled.date, r.month)}자{todayIso(new Date(l.settled.createdAt)) !== l.settled.date ? ` · ${fmtMd(todayIso(new Date(l.settled.createdAt)), r.month)} 입력` : ""}
                             {l.settled.settle?.teams?.length ? <span className="block w-full text-[0.74rem] text-ink-3" data-testid="close-settled-teams">{l.settled.settle.teams.map((t) => `${t.team} ${fmtMan(t.amount)}`).join(" · ")}</span> : null}
                             {l.teamLeft.length > 0 && (
                               <span className="block w-full text-[0.74rem] font-semibold text-warn" data-testid="close-team-left">

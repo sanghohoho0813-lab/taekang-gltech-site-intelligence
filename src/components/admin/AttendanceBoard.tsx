@@ -17,6 +17,7 @@ import { monthBounds } from "@/lib/domain/monthClose";
 import { FLAG_LABEL, FLAG_ORDER, backdatedDays, correctedTimes, dayFlags, hhmm, minutesOf, overlapPairs, periodSummary, recentFlags, shiftDate, siteCrew, type AttendanceFlag } from "@/lib/domain/attendance";
 import { OverlapFixModal } from "./OverlapFix";
 import { fmtDateTime, todayIso } from "@/lib/domain/format";
+import { restDayName } from "@/lib/domain/holidays";
 import { locateOnce } from "@/lib/geo/client";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
@@ -178,7 +179,7 @@ export function AttendanceBoard() {
 
       <div className="grid grid-cols-2 gap-3 @min-[900px]:grid-cols-4" aria-label={`${date} 출퇴근 요약`} data-testid="att-stats">
         <StatCard label="출근한 사람" value={`${present}명`} sub={`출근 기록 ${records.length}건 · 현장 ${sites.length}곳`} icon={<MapPinCheck size={20} />} group="ops" testId="att-stat-present" />
-        <StatCard label="아직 출근 기록 없음" value={date === today ? `${notYet}명` : "—"} sub={date === today ? "현장 담당으로 지정된 사람 기준" : "오늘 날짜에서만 셉니다"} icon={<Clock size={20} />} group="ops" testId="att-stat-missing" />
+        <StatCard label="아직 출근 기록 없음" value={date === today ? `${notYet}명` : "—"} sub={date !== today ? "오늘 날짜에서만 셉니다" : restDayName(today) ? `오늘은 ${restDayName(today)} — 출근한 사람이 있는 현장만 셉니다` : "현장 담당으로 지정된 사람 기준"} icon={<Clock size={20} />} group="ops" testId="att-stat-missing" />
         <StatCard label="현장 안에서 출근" value={`${inside}건`} sub={offsite ? `현장 밖에서 누른 기록 ${offsite}건` : "현장 밖에서 누른 기록 없음"} icon={<MapPin size={20} />} group="ops" testId="att-stat-inside" />
         <StatCard label="확인이 필요한 항목" value={`${flags.length}건`} sub="확인할 대상일 뿐 부정 확정이 아님" icon={<AlertTriangle size={20} />} group="admin" testId="att-stat-flags" />
       </div>

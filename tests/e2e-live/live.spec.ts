@@ -27,6 +27,14 @@ async function pick(page: Page, testId: string) {
   await expect(input).toBeChecked();
 }
 
+/**
+ * 저장하고 닫힌 창이 쌓아 둔 기록까지 되돌아갈 때까지 기다린다 (D-106).
+ * 창은 닫히며 history.back()을 부르는데, 그 순간 바로 주소를 옮기면 그 ‘뒤로’가 새 화면을 되돌린다 — 사람은 못 누르는 수 ms라 시험에서만 가끔 나던 실패.
+ */
+async function modalSettled(page: Page) {
+  await page.waitForFunction(() => !document.querySelector("dialog[open]") && !(window.history.state as { __modal?: string } | null)?.__modal);
+}
+
 async function login(browser: Browser, email: string, password: string, vp = { width: 1440, height: 900 }): Promise<Page> {
   const ctx = await browser.newContext({ viewport: vp });
   const page = await ctx.newPage();
@@ -162,6 +170,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.locator("#g-lng").fill("127.0396");
     await page.locator("#g-rad").fill("300");
     await page.getByTestId("geo-save").click();
+    await modalSettled(page);
     await expect(page.locator(`[data-testid="att-site"][data-site="${siteId}"]`)).toContainText("반경 300m");
     // 공무 확인 후 반영으로
     await page.goto("/admin");
@@ -265,6 +274,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.getByTestId("review-approve").click();
     await page.locator("#rv-amt").fill("3500000");
     await page.getByTestId("review-confirm").click();
+    await modalSettled(page);
     await expect(page.getByTestId("review-row")).toHaveCount(0);
     await page.goto(`/sites/${siteId}`);
     await expect(page.getByTestId("m-eac")).toContainText("6.83억 원");

@@ -9,7 +9,7 @@
  */
 import type { ChangeOrder, ChangeOrderEvidence, ChangeOrderLog, CostEntry, DemoDB, EvidenceDocType, Site } from "./types";
 import { shiftDate } from "./attendance";
-import { todayIso } from "./format";
+import { fmtMd, todayIso } from "./format";
 import { uid } from "./ids";
 
 /** 변경공사로 청구를 검토할 추가 원가 사유 — 위험 신호 ‘설계변경 추가원가 — 변경공사 미등록’과 같은 기준 */
@@ -68,18 +68,15 @@ export function coDays(c: ChangeOrder, today: string): number {
   return Math.max(0, dayDiff(kstDate(c.submittedAt ?? c.requestedAt), today));
 }
 
-const mdOf = (iso: string) => {
-  const d = iso.length > 10 ? kstDate(iso) : iso;
-  return `${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))}`;
-};
+const mdOf = (iso: string, today: string) => fmtMd(iso.length > 10 ? kstDate(iso) : iso, today);
 
 /** 한 줄 단계 설명 — ‘발주처 청구 14일째 (11/2)’ · ‘오늘 청구’ · ‘청구 검토 3일째’ · ‘승인 11/5’ */
 export function coStageText(c: ChangeOrder, today: string): string {
   const d = coDays(c, today);
-  if (c.status === "submitted") return d ? `발주처 청구 ${d}일째 (${mdOf(c.submittedAt ?? c.requestedAt)})` : "오늘 발주처 청구";
-  if (c.status === "review") return d ? `청구 검토 ${d}일째 (${mdOf(c.requestedAt)} 등록)` : "오늘 등록 · 청구 검토";
-  if (c.status === "approved") return `승인 ${c.decidedAt ? mdOf(c.decidedAt) : ""}`.trim();
-  return `반려 ${c.decidedAt ? mdOf(c.decidedAt) : ""}`.trim();
+  if (c.status === "submitted") return d ? `발주처 청구 ${d}일째 (${mdOf(c.submittedAt ?? c.requestedAt, today)})` : "오늘 발주처 청구";
+  if (c.status === "review") return d ? `청구 검토 ${d}일째 (${mdOf(c.requestedAt, today)} 등록)` : "오늘 등록 · 청구 검토";
+  if (c.status === "approved") return `승인 ${c.decidedAt ? mdOf(c.decidedAt, today) : ""}`.trim();
+  return `반려 ${c.decidedAt ? mdOf(c.decidedAt, today) : ""}`.trim();
 }
 
 export const APPROVAL_BASIS_LABEL: Record<NonNullable<ChangeOrder["approvalBasis"]>, string> = {
@@ -132,12 +129,12 @@ export const CO_PAPER_LABEL: Record<CoPaper, string> = {
 };
 
 /** 승인 근거 한 줄 — 구두 승인 뒤 서면 파일을 붙였으면 그렇게 (D-88 점검: ‘구두(서면 대기)’와 ‘공문 1’이 함께 보이던 문제) */
-export function approvalBasisText(c: Pick<ChangeOrder, "approvalBasis">, evidence: Pick<ChangeOrderEvidence, "docType" | "createdAt">[]): string {
+export function approvalBasisText(c: Pick<ChangeOrder, "approvalBasis">, evidence: Pick<ChangeOrderEvidence, "docType" | "createdAt">[], ref?: string): string {
   if (!c.approvalBasis) return "";
   const written = evidence.filter((e) => WRITTEN_DOC_TYPES.has(e.docType)).sort((a, b) => a.createdAt.localeCompare(b.createdAt))[0];
   if (c.approvalBasis === "verbal" && written) {
     const d = todayIso(new Date(written.createdAt));
-    return `구두 승인 → 서면 받음 (${EVIDENCE_DOC_LABEL[written.docType]} · ${Number(d.slice(5, 7))}/${Number(d.slice(8, 10))} 올림)`;
+    return `구두 승인 → 서면 받음 (${EVIDENCE_DOC_LABEL[written.docType]} · ${fmtMd(d, ref)} 올림)`;
   }
   return APPROVAL_BASIS_LABEL[c.approvalBasis];
 }

@@ -7,6 +7,7 @@
 import type { DemoDB, PartnerRepairView, PartnerRequest, Site, WorkOrder } from "./types";
 import { defectProgress, partnerRepairView, repliedAfterDone } from "./partnerFeed";
 import { defectWarranty, type DefectWarranty } from "./warranty";
+import { fmtMd } from "./format";
 import { intakeVia } from "./intake";
 
 const kst = (iso: string) => new Date(new Date(iso).getTime() + 9 * 3_600_000).toISOString().slice(0, 10);
@@ -267,7 +268,7 @@ function oneTimeline(db: Pick<DemoDB, "users" | "partnerRequests" | "workOrders"
         continue;
       }
       const w = WORD[h.to];
-      const detail = h.to === "sent" ? [`담당 ${name(wo.assigneeUserId) ?? "—"}`, wo.dueDate ? `기한 ${wo.dueDate.slice(5).replace("-", "/")}` : ""].filter(Boolean).join(" · ") : note && note !== "현장 보고 되돌리기" ? clip(note) : h.to === "done" && wo.doneQty ? wo.doneQty : "";
+      const detail = h.to === "sent" ? [`담당 ${name(wo.assigneeUserId) ?? "—"}`, wo.dueDate ? `기한 ${fmtMd(wo.dueDate, h.at)}` : ""].filter(Boolean).join(" · ") : note && note !== "현장 보고 되돌리기" ? clip(note) : h.to === "done" && wo.doneQty ? wo.doneQty : "";
       out.push({ at: h.at, label: w.label, who: name(h.by), ...(detail ? { detail } : {}), tone: w.tone });
     }
   }

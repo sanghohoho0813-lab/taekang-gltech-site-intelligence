@@ -17,7 +17,7 @@ import { Check, Copy, ExternalLink, Eye, Link2, Send, Share2 } from "lucide-reac
 import { run } from "@/lib/data/store";
 import { userLabel } from "@/lib/data/hooks";
 import { errorMessage } from "@/lib/data/commands";
-import { fmtDate, fmtDateTime } from "@/lib/domain/format";
+import { fmtDate, fmtDateTimeShort } from "@/lib/domain/format";
 import { SHARE_DAYS, SHARE_DEFAULT_DAYS, SHARE_MAX_OPEN_PER_SITE, SHARE_PREVIEW_HASH, shareMessage, shareState, sharesOf } from "@/lib/domain/share";
 import type { DemoDB, ReportShare, ShareKind } from "@/lib/domain/types";
 import { IS_LIVE } from "@/lib/mode";
@@ -369,14 +369,14 @@ export function SharesCard({ db, siteId }: { db: DemoDB; siteId: string }) {
                     </p>
                     {/* 같은 보고서를 다시 보낸 링크와 구분되게 만든 시각·만든 사람까지 (점검 9차) */}
                     <p className="num mt-0.5 text-[0.78rem] text-ink-2" data-testid="share-meta">
-                      만든 때 {fmtDateTime(s.createdAt).slice(5)} · {userLabel(db, s.createdBy)} ·{" "}
+                      만든 때 {fmtDateTimeShort(s.createdAt)} · {userLabel(db, s.createdBy)} ·{" "}
                       {st === "revoked" ? `닫은 날 ${fmtDate(s.revokedAt!)}` : st === "expired" ? `${fmtDate(s.expiresAt)}에 끝남` : `${fmtDate(s.expiresAt)}까지`}
                     </p>
                   </div>
                   <p className={cx("num inline-flex flex-wrap items-center gap-x-1.5 text-[0.84rem]", s.views ? "font-bold text-theme-ink" : "text-ink-3")} data-testid="share-views">
                     <Eye size={15} aria-hidden />
                     <span className="whitespace-nowrap">{s.views ? `${s.views}번 열어 봄` : "아직 안 열어 봄"}</span>
-                    {s.lastViewedAt && <span className="whitespace-nowrap font-normal text-ink-3">· 마지막 {fmtDateTime(s.lastViewedAt).slice(5)}</span>}
+                    {s.lastViewedAt && <span className="whitespace-nowrap font-normal text-ink-3">· 마지막 {fmtDateTimeShort(s.lastViewedAt)}</span>}
                   </p>
                   {st === "open" && (
                     <Button size="sm" onClick={() => revoke(s)} disabled={busy === s.id} data-testid="share-revoke">

@@ -31,7 +31,7 @@ import { warrantyLine } from "@/lib/domain/warranty";
 import { ProgressHistory } from "@/components/admin/ProgressHistory";
 import { simulateApprovedClaims, type SiteFinancials } from "@/lib/domain/calc";
 import { receivableAging } from "@/lib/domain/risk";
-import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtManNum, fmtPct, fmtPp, fmtRelative } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtManNum, fmtMd, fmtPct, fmtPp, fmtRelative } from "@/lib/domain/format";
 import { CATEGORY_LABEL, CO_STATUS_LABEL, PARTNER_STATUS_LABEL, PARTNER_TYPE_LABEL, RULE_LABEL } from "@/lib/domain/labels";
 import type { DemoDB, Site } from "@/lib/domain/types";
 import { IS_LIVE, BASE_LABEL } from "@/lib/mode";
@@ -665,7 +665,7 @@ function ContractTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancial
                   <p className="text-[0.78rem] text-ink-3 num">
                     {c.status === "approved" ? `승인 ${fmtMan(c.approvedAmount ?? c.amount)}${(c.approvedAmount ?? c.amount) !== c.amount ? ` (요청 ${fmtMan(c.amount)})` : ""}` : fmtMan(c.amount)} · {coStageText(c, today)}
                     {r.linkedCost > 0 && !r.reclaimedBy && ` · 근거 추가 원가 ${fmtMan(r.linkedCost)}`}
-                    {c.nextFollowUp && (c.status === "review" || c.status === "submitted") && ` · 다음 확인 ${Number(c.nextFollowUp.slice(5, 7))}/${Number(c.nextFollowUp.slice(8, 10))}`}
+                    {c.nextFollowUp && (c.status === "review" || c.status === "submitted") && ` · 다음 확인 ${fmtMd(c.nextFollowUp, today)}`}
                     {r.noFollow && " · 다음 확인할 날 없음"} · {c.status === "approved" ? "계약 반영" : "이익 미반영"}
                   </p>
                   {c.decisionNote && <p className="text-[0.78rem] text-ink-2">{c.status === "rejected" ? "반려 사유" : "승인 메모"}: {c.decisionNote}</p>}
