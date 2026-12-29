@@ -3,12 +3,14 @@
 /** 사용 안내 (계약 4단계 운영 매뉴얼) — 역할별 매뉴얼, 인쇄용. 현장 직원용은 큰 글씨 */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ChevronRight, Images, MonitorPlay, Printer } from "lucide-react";
+import { ChevronRight, Images, MonitorPlay, Printer, Sparkles } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { manualsFor, type Manual, type ManualId } from "@/lib/help/manuals";
+import { whatsNew } from "@/lib/help/whatsNew";
+import { fmtDate } from "@/lib/domain/format";
 import { IS_LIVE } from "@/lib/mode";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
-import { Button, Card, Notice, PageSkeleton, Segmented, cx } from "@/components/ui/primitives";
+import { Button, Card, Fold, Notice, PageSkeleton, Segmented, cx } from "@/components/ui/primitives";
 
 const DEFAULT_FOR: Record<string, ManualId> = { field: "field", partner: "partner", ceo: "ceo", manager: "hq" };
 
@@ -53,6 +55,7 @@ export function HelpBoard() {
           <ChevronRight size={22} className="shrink-0 text-ink-3" aria-hidden />
         </Link>
       )}
+      {(role === "ceo" || role === "manager") && <NewList />}
       {(role === "ceo" || role === "manager") && (
         <Link href="/payroll/video" className="no-print press flex min-h-14 items-center gap-3 rounded-2xl border-2 border-line-strong bg-surface px-4 py-3" data-testid="help-video-link">
           <MonitorPlay size={26} className="shrink-0 text-theme-ink" aria-hidden />
@@ -70,6 +73,33 @@ export function HelpBoard() {
       )}
       <ManualView m={cur} />
     </PageBody>
+  );
+}
+
+/** 최근에 생긴 것 (D-122) — 눌러서 바로 가 본다. 인쇄하는 매뉴얼에는 넣지 않는다 */
+function NewList() {
+  const list = whatsNew(IS_LIVE);
+  return (
+    <div className="no-print">
+      <Fold card id="new" title="최근에 생긴 것" hint={`${list.length}가지 · 마지막 ${fmtDate(list[0].on)}`} icon={<Sparkles size={22} />}>
+        <ul className="-mt-4 divide-y divide-line px-5 pb-1" data-testid="whats-new">
+          {list.map((x) => (
+            <li key={x.title}>
+              <Link href={x.href} className="press flex min-h-14 items-center gap-3 py-3" data-testid="new-item">
+                <span className="min-w-0 flex-1">
+                  <span className="flex flex-wrap items-baseline gap-x-2 text-[0.95rem] font-bold text-ink">
+                    {x.title}
+                    <span className="num text-[0.78rem] font-normal text-ink-3">{fmtDate(x.on)}</span>
+                  </span>
+                  <span className="block text-[0.86rem] leading-relaxed text-ink-2">{withLabels(x.what)}</span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-ink-3" aria-hidden />
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </Fold>
+    </div>
   );
 }
 

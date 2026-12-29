@@ -229,7 +229,8 @@ export function prepareRestore(backup: Record<string, unknown>, ownerEmail: stri
     users: members.map((m) => memberToUser({ id: m.id, company_id: companyId, email: m.email, name: m.name, title: m.title, role: m.role, site_ids: m.siteIds, partner_site_ids: m.partnerSiteIds, active: m.active, must_change_password: m.id !== owner!.id } satisfies MemberRow)),
     baseline: isObj(d.baseline) ? d.baseline : {},
     thresholds: isObj(d.thresholds) ? d.thresholds : seed.thresholds,
-    settings: { ...DEFAULT_SETTINGS, ...(isObj(d.settings) ? d.settings : {}) },
+    // DB 요금제는 새 시스템에서 다시 고른다 — 옛 시스템이 유료였다고 새 시스템의 저장 공간 알림이 꺼지면 안 된다 (D-121)
+    settings: { ...DEFAULT_SETTINGS, ...(isObj(d.settings) ? { ...d.settings, dbPlan: undefined } : {}) },
     signalStates: isObj(d.signalStates) ? d.signalStates : {},
     idempotencyKeys: [],
     // 단말기 비밀값은 백업에 없다 → 해제된 단말기로 남기고 새로 등록 (이름·이력은 그대로)

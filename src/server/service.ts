@@ -17,6 +17,7 @@ import { runDailyChecks } from "@/lib/data/dailyJobs";
 import { recordError } from "./errors";
 import { MISSING_PHOTO } from "./missingPhoto";
 import { cachedEntry, cachedState, rememberState } from "./stateCache";
+import { storageUse } from "./storage";
 import { ROLE_LABEL } from "@/lib/domain/labels";
 import { createSeed } from "@/lib/data/seed";
 import { uid } from "@/lib/domain/ids";
@@ -63,6 +64,11 @@ async function addServerNotes(m: Member, view: DemoDB): Promise<void> {
   if (m.role === "ceo") {
     const [b] = await db.query<{ at: string | null }>(`select data->>'at' as at from records where company_id = $1 and collection = $2 and id = $3`, [m.companyId, META_COLLECTION, LAST_BACKUP_ID]);
     view.backup = { lastAt: b?.at ?? null };
+  }
+  // 저장 공간 (D-121) — 재지 못해도 화면은 열린다
+  if (m.role === "ceo" || m.role === "manager") {
+    const use = await storageUse(m.companyId).catch((e) => (console.error("[storage]", e), undefined));
+    if (use) view.storage = use;
   }
 }
 

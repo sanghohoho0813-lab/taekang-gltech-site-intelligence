@@ -391,6 +391,17 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const st = await (await page.request.get("/api/state")).json();
     expect((st.db.activityLogs as { summary: string; type: string }[]).some((l) => l.type === "backup" && l.summary.includes("전체 자료 백업을 내려받았습니다"))).toBe(true);
     expect(JSON.stringify(st.db)).not.toContain("serverMeta");
+    // 저장 공간 (D-121) — DB가 실제로 잰 크기 · 요금제를 고르면 한도가 바뀌고 다시 열어도 그대로 · 현장소장에게는 주지 않는다
+    expect(st.db.storage.total).toBeGreaterThan(1_000_000);
+    expect(st.db.storage).toMatchObject({ count: expect.any(Number), photos: expect.any(Number), recent: expect.any(Number) });
+    const store = page.getByTestId("storage-card");
+    await expect(store.getByTestId("storage-now")).toContainText("/ 500MB 사용");
+    await expect(store).toContainText("아직 고르지 않아 무료로 보고 셉니다");
+    await expect(store.getByTestId("storage-outlook")).toContainText("말할 수 없습니다");
+    await store.getByTestId("storage-plan-pro").click();
+    await expect(store.getByTestId("storage-now")).toContainText("/ 8GB 사용");
+    await page.reload();
+    await expect(store.getByTestId("storage-plan-pro")).toHaveAttribute("aria-checked", "true");
     // 압축 백업 (D-86) — Vercel 응답 한도 4.5MB를 1년치 원문이 넘기 때문
     expect(exp.headers()["content-disposition"]).toMatch(/attachment; filename="taekang_backup_\d{8}\.json\.gz"/);
     expect(exp.headers()["content-type"]).toBe("application/gzip");
@@ -411,6 +422,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     // 현장소장은 가져오기·백업 불가
     const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
     expect((await field.request.get("/api/export")).status()).toBe(403);
+    expect((await (await field.request.get("/api/state")).json()).db.storage).toBeUndefined();
     expect((await field.request.get("/api/activity?from=2026-01-01&to=2026-12-31")).status()).toBe(403);
     expect((await field.request.post("/api/commands", { data: { name: "importData", args: { kind: "billing", text: bill, idempotencyKey: "live-f" } } })).status()).toBe(403);
     expect((await field.request.post("/api/commands", { data: { name: "undoImport", args: { batchId: "x" } } })).status()).toBe(403);

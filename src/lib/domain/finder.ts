@@ -106,17 +106,19 @@ export const FIND_TASKS: Task[] = [
   { label: "아침 알림", at: "설정", href: "/settings#brief", words: "알림 아침알림 요약", only: "demo" },
   { label: "이 휴대폰 알림 켜기 · 끄기", at: "설정 → 내 계정", href: "/settings#account", words: "알림 휴대폰알림 푸시 소리", only: "live" },
   { label: "전체 자료 백업 받기", at: "자료 이관·점검", href: "/data#backup", words: "백업 보관 저장 복원 자료받기 내려받기", ceo: true },
+  { label: "저장 공간 보기", at: "자료 이관·점검", href: "/data#storage", words: "용량 사진용량 남은용량 디비 db 요금제 서버용량", only: "live" },
   { label: "지난 자료 엑셀로 넣기", at: "자료 이관·점검", href: "/data#import", words: "이관 가져오기 엑셀 붙여넣기 예전자료 자료넣기 csv 업로드" },
   { label: "숫자 맞추기 점검", at: "자료 이관·점검", href: "/data#integrity", words: "숫자다름 숫자안맞음 금액안맞음 안맞아 점검" },
   { label: "글자 크기 · 테마 바꾸기", at: "설정", href: "/settings#display", words: "글씨 크게 화면 어둡게 다크 색" },
   { label: "비밀번호 바꾸기", at: "설정 → 내 계정", href: "/account", words: "비번 암호 로그인 로그아웃 내계정", only: "live" },
   { label: "바꾼 기록 찾기", at: "활동 이력", href: "/audit", words: "누가 언제 이력 로그 삭제 취소기록" },
   { label: "사용 방법", at: "사용 안내", href: "/help", words: "사용법 도움말 매뉴얼 설명서 어떻게 안내" },
+  { label: "최근에 생긴 것", at: "사용 안내", href: "/help#new", words: "새기능 새로생긴 새로운기능 바뀐것 업데이트 새소식" },
   { label: "시작 준비 점검", at: "시범 운영 준비", href: "/launch", words: "첫날 준비 로그인쪽지 앱설치 시작" },
 ];
 
 /** 찾기 칸이 비어 있을 때 — 메뉴에 이름이 없어 찾기 어려운 일 */
-export const FIND_FIRST = ["기성 청구서 만들기", "거래처 내역서 만들기", "변경공사 요청서·확인서 뽑기", "받을 돈 챙기기", "노무비 명세서 올리기", "전체 자료 백업 받기"];
+export const FIND_FIRST = ["기성 청구서 만들기", "거래처 내역서 만들기", "변경공사 요청서·확인서 뽑기", "받을 돈 챙기기", "노무비 명세서 올리기", "전체 자료 백업 받기", "최근에 생긴 것"];
 
 /**
  * 띄어쓰기·가운뎃점·대소문자를 보지 않는다. 전각 글자와 풀어 쓴 한글(맥에서 복사한 글)도 같은 글자로.

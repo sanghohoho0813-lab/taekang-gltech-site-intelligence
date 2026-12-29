@@ -16,6 +16,7 @@ const svc = await import("@/server/service");
 const auth = await import("@/server/auth");
 const { restoreCompany, readBackup, prepareRestore } = await import("@/server/restore");
 const { photoBackupStatus, restorePhotos } = await import("@/server/photoBackup");
+const { storageUse } = await import("@/server/storage");
 const { forgetState } = await import("@/server/stateCache");
 const { ForbiddenError } = await import("@/server/authz");
 const { CommandError } = await import("@/lib/data/commands");
@@ -67,6 +68,7 @@ beforeAll(async () => {
   await svc.setupCompany({ companyName: "(주)태강지엘텍", name: "대표", email: "ceo@taekang.test", password: PW, withDemoData: true });
   const ceo = await loginAs("ceo@taekang.test");
   const field = await loginAs("field@demo.local");
+  await svc.executeCommand(ceo, "setCompanySettings", { dbPlan: "pro" });
   await svc.executeCommand(field, "submitFieldReport", {
     idempotencyKey: "d86-r1",
     siteId: "site-a",
@@ -218,6 +220,18 @@ describe("D-86 백업 파일로 시작 (빈 시스템 복원)", () => {
     const pg = await getDb();
     expect((await pg.query<{ s: string }>(`select data->>'summary' as s from records where collection = 'activityLogs' and data->>'summary' like '사진 백업 올리기%'`)).length).toBe(1);
     expect((await photoBackupStatus(ceo)).missing).toBe(st.missing - 1);
+    // 저장 공간(D-121): 되돌린 날이 아니라 사진을 찍은 날로 센다 — 100일 전 사진은 최근 석 달에 쌓인 것이 아니다
+    const now = Date.now() + 86_400_000;
+    const fresh = (await storageUse(ceo.companyId, now))!;
+    expect(fresh.total).toBeGreaterThan(1_000_000);
+    expect(fresh.count).toBeGreaterThan(0);
+    expect(fresh.recent).toBe(fresh.photos);
+    await pg.query(`update records set data = jsonb_set(data, '{createdAt}', to_jsonb($1::text)) where collection = 'photos' and id = $2`, [`${kstDaysAgo(100)}T03:00:00.000Z`, photoId]);
+    expect(await storageUse(ceo.companyId, now + 60_000)).toBe(fresh); // 10분 안에는 다시 재지 않는다
+    const old = (await storageUse(ceo.companyId, now + 11 * 60_000))!;
+    expect(old.since).toBe(kstDaysAgo(100));
+    expect(old.photos).toBe(fresh.photos);
+    expect(old.recent).toBe(fresh.recent - Buffer.from(JPG_B64, "base64").length);
     // 현장 직원은 사진 백업을 올리거나 볼 수 없다
     const field = await loginAs("field@demo.local", "kpqmt48273");
     await expect(restorePhotos(field, [])).rejects.toBeInstanceOf(ForbiddenError);
@@ -232,6 +246,9 @@ describe("D-86 백업 파일로 시작 (빈 시스템 복원)", () => {
     const p = prepareRestore(parsed, "ceo@taekang.test", new Date("2026-11-17T00:00:00Z"));
     expect(p.owner.role).toBe("ceo");
     expect(p.state.idempotencyKeys).toEqual([]);
+    // DB 요금제는 새 시스템에서 다시 고른다 (D-121)
+    expect(JSON.parse(backupJson).data.settings.dbPlan).toBe("pro");
+    expect(p.state.settings?.dbPlan).toBeUndefined();
     expect((p.state as unknown as { users: unknown[] }).users.length).toBe(p.members.length);
     expect(p.state.activityLogs[0].link).toBeUndefined();
     expect(p.state.activityLogs[1].link).toBeUndefined();

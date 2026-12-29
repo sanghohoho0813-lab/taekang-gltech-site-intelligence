@@ -21,6 +21,7 @@ import { Badge, Button, Card, CardHeader, Notice, PageSkeleton, Segmented, cx, i
 import { useToast } from "@/components/ui/Toast";
 import { IntegrityCard } from "./IntegrityCard";
 import { PhotoBackup } from "./PhotoBackup";
+import { StorageCard } from "./StorageCard";
 
 const KINDS: ImportKind[] = ["billing", "change", "crew", "rates", "cost", "material", "progress"];
 const IMPORT_FIX: Partial<Record<ReadyFix, ImportKind>> = { billing: "billing", change: "change", crew: "crew", rates: "rates", cost: "cost" };
@@ -103,6 +104,7 @@ export function DataBoard() {
         <ImportCard kind={kind} setKind={setKind} />
       </div>
       <BatchList />
+      <StorageCard db={db} />
       <BackupCard />
     </PageBody>
   );

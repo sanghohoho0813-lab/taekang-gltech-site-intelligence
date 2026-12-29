@@ -12,6 +12,7 @@ import { warrantyStatus, WARRANTY_SOON_DAYS } from "./warranty";
 import { closeStatuses } from "./closeRecord";
 import { coAttentionCount } from "./changeOrders";
 import { moneyIntegrity } from "./integrity";
+import { storageOutlook } from "./storage";
 import { todayIso } from "./format";
 import { statementDue } from "./payrollApply";
 import { laborPaceTodo } from "./laborPace";
@@ -28,7 +29,7 @@ export function backupDue(db: Pick<DemoDB, "backup" | "sites">, today: string): 
   return days >= BACKUP_REMIND_DAYS ? { days } : null;
 }
 
-export type PendingKey = "collect" | "signup" | "backup" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity" | "pace" | "pace-stale";
+export type PendingKey = "collect" | "signup" | "backup" | "storage" | "payroll" | "fix" | "report" | "wo-done" | "wo-late" | "partner" | "defect" | "warranty" | "labor" | "feedback" | "ready" | "cost" | "close" | "close-confirm" | "close-change" | "co" | "integrity" | "pace" | "pace-stale";
 export interface PendingItem {
   key: PendingKey;
   label: string;
@@ -40,7 +41,7 @@ export interface PendingItem {
  * 보이는 순서 (D-110) — 오늘 사람이 기다리는 일을 앞에, 달마다·주마다 하는 일은 뒤에.
  * 휴대폰은 앞의 4가지만 펼쳐 보여, 연초처럼 백업·마감·명세서가 겹치면 기한 지난 작업지시와 고객 요청이 접힌 곳에 숨던 문제.
  */
-const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "collect", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "backup", "warranty", "feedback", "ready"];
+const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "collect", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "storage", "backup", "warranty", "feedback", "ready"];
 const rank = (k: PendingKey) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
 
 /**
@@ -70,6 +71,12 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     ...(() => {
       const due = live ? backupDue(db, today) : null;
       return due ? [{ key: "backup" as const, label: due.days === null ? "전체 자료 백업 — 아직 한 번도 받지 않음" : `전체 자료 백업 — 마지막으로 받은 지 ${due.days}일`, n: 1, href: "/data#backup" }] : [];
+    })(),
+    // 저장 공간 (D-121) — 곧 차거나 거의 찼을 때만 (서버가 본사에게만 줌)
+    ...(() => {
+      const o = db.storage ? storageOutlook(db.storage, db.settings?.dbPlan, today) : null;
+      if (!o || (o.level !== "soon" && o.level !== "over") || o.plan === "pro") return [];
+      return [{ key: "storage" as const, label: `저장 공간 ${Math.round(o.ratio * 100)}% 참${o.fullMonth && o.level === "soon" ? ` — 지금 속도면 ${Number(o.fullMonth.slice(5))}월쯤 가득` : " — 넘으면 앱이 멈출 수 있음"}`, n: 1, href: "/data#storage" }];
     })(),
     ...closeRows,
     // 노무비 명세서 (D-99) — 명세서를 쓰기 시작한 회사에서 지난 달 명세서가 아직 없으면 (본사만 · 서버가 현장 직원에게는 명세서를 주지 않음)

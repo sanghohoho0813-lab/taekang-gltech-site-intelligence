@@ -1125,6 +1125,8 @@ export interface CompanySettings {
   publicPhone?: string;
   /** 접수 번호의 그날 일련번호 (한국 날짜 · 버린 접수의 번호를 다시 쓰지 않게) — 화면에서 바꾸지 않는다 */
   intakeSeq?: { day: string; n: number };
+  /** DB 요금제 (D-121) — 저장 공간 한도를 셀 때만 쓴다. 없으면 무료로 보고 센다 */
+  dbPlan?: "free" | "pro";
 }
 
 export const DEFAULT_SETTINGS: CompanySettings = { costApproval: "immediate", laborDayRate: 300_000 };
@@ -1199,4 +1201,6 @@ export interface DemoDB {
   signup?: { pending: number; canApprove: boolean };
   /** LIVE 대표 화면: 마지막 전체 자료 백업 시각 (D-96 · 서버가 채움 · 없으면 아직 안 함) */
   backup?: { lastAt: string | null };
+  /** LIVE 본사: DB가 얼마나 찼는지 (D-121 · 서버가 채움 · 바이트). recent = 최근 90일에 쌓인 사진, since = 첫 사진이 들어온 날 */
+  storage?: { total: number; photos: number; count: number; recent: number; since: string | null };
 }

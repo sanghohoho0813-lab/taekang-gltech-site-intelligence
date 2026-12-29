@@ -45,7 +45,7 @@ test("글쇠만으로: 화살표로 고르고 Enter · 같은 화면의 다른 �
   const box = page.getByTestId("global-search");
   await box.focus();
   // 비어 있을 때는 찾기 어려운 일 몇 가지를 보여 준다
-  await expect(page.getByTestId("find-item")).toHaveCount(6);
+  await expect(page.getByTestId("find-item")).toHaveCount(7);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("find-item")).toHaveCount(0);
   await box.fill("C현장 원가");
@@ -181,4 +181,25 @@ test("찾기에서 고른 보고는 접혀 있어도 그 줄이 보인다", asyn
   await page.locator(`[data-testid="find-item"][href*="report-${old.id}"]`).click();
   await expect(page.getByTestId("tab-reports")).toHaveAttribute("aria-selected", "true");
   await expect(page.locator(`#report-${old.id}`)).toBeInViewport();
+});
+
+test("최근에 생긴 것(D-122): 찾기에서 바로 펼쳐지고, 누르면 그 화면으로 · 현장 직원 안내에는 없음", async ({ page }) => {
+  await start(page, { role: "manager" });
+  await page.goto("/dashboard");
+  await expect(page.locator("main h1").first()).toBeVisible();
+  await page.getByTestId("global-search").fill("새로 생긴");
+  await page.getByTestId("find-item").first().click();
+  await expect(page).toHaveURL(/\/help#new$/);
+  const list = page.getByTestId("whats-new");
+  await expect(list).toBeVisible();
+  await expect(list.getByTestId("new-item").filter({ hasText: "저장 공간" })).toHaveCount(0); // 시연판에는 DB가 없다
+  await list.getByTestId("new-item").filter({ hasText: "기성 청구서 한 장" }).click();
+  await expect(page).toHaveURL(/\/finance\/invoice/);
+});
+
+test("최근에 생긴 것은 본사 안내에만 있다", async ({ page }) => {
+  await start(page, { role: "field", width: 390, height: 844 });
+  await page.goto("/help");
+  await expect(page.getByTestId("help-manual")).toBeVisible();
+  await expect(page.getByTestId("fold-new")).toHaveCount(0);
 });

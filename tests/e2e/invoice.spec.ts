@@ -54,6 +54,7 @@ test("면세는 그 현장에만 · 받는 곳을 고치면 이 기기에 기억
   await page.getByRole("link", { name: "C현장 2차 기성 청구서" }).click();
   await page.getByTestId("invoice-vat-exempt").click();
   await expect(page.getByTestId("invoice-pay")).toContainText("₩200,000,000");
+  await expect(page.getByTestId("invoice-pick")).toBeVisible(); // evaluateAll은 기다리지 않는다
   const opts = await page.getByTestId("invoice-pick").locator("option").evaluateAll((xs) => xs.map((x) => [(x as HTMLOptionElement).value, x.textContent ?? ""]));
   const pick = (t: string) => page.getByTestId("invoice-pick").selectOption(opts.find((o) => o[1].includes(t))![0]);
   await pick("A현장 3차");
@@ -67,6 +68,7 @@ test("면세는 그 현장에만 · 받는 곳을 고치면 이 기기에 기억
   await page.getByTestId("doc-to").fill("가상 C건설(주) 공무부 귀중");
   await expect(page.getByTestId("invoice-doc")).toContainText("가상 C건설(주) 공무부 귀중");
   await page.goto("/finance/statement");
+  await expect(page.getByTestId("statement-client")).toBeVisible();
   const st = await page.getByTestId("statement-client").locator("option").evaluateAll((xs) => xs.map((x) => (x as HTMLOptionElement).value));
   await page.getByTestId("statement-client").selectOption(st.find((v) => v.includes("C건설"))!);
   await expect(page.getByTestId("statement-to-name")).toHaveText("가상 C건설(주) 공무부 귀중");

@@ -521,6 +521,7 @@ export function setCompanySettings(db0: DemoDB, input: CompanySettingsInput, ctx
   if (input.companyName !== undefined && (!input.companyName.trim() || input.companyName.length > 60)) errors.companyName = "회사명 (60자 이내)";
   if (input.attendanceMode !== undefined && input.attendanceMode !== "gps" && input.attendanceMode !== "qr") errors.attendanceMode = "출근 방식을 선택해주세요.";
   if (input.morningBrief !== undefined && typeof input.morningBrief !== "boolean") errors.morningBrief = "아침 알림 켜기·끄기를 골라 주세요.";
+  if (input.dbPlan !== undefined && input.dbPlan !== "free" && input.dbPlan !== "pro") errors.dbPlan = "요금제를 골라 주세요.";
   if (input.briefSentOn !== undefined) errors.briefSentOn = "바꿀 수 없는 값입니다.";
   if (input.intakeSeq !== undefined) errors.intakeSeq = "바꿀 수 없는 값입니다.";
   // 하자 접수 화면·안내문에 보일 회사 전화번호 (비우면 지움 · D-74 점검 10차)
@@ -556,9 +557,10 @@ export function setCompanySettings(db0: DemoDB, input: CompanySettingsInput, ctx
     ...((input.publicPhone !== undefined ? publicPhone : prev.publicPhone) ? { publicPhone: input.publicPhone !== undefined ? publicPhone! : prev.publicPhone } : {}),
     // 접수 번호 일련번호는 접수가 들어올 때만 바뀐다
     ...(prev.intakeSeq ? { intakeSeq: prev.intakeSeq } : {}),
+    ...((input.dbPlan ?? prev.dbPlan) ? { dbPlan: input.dbPlan ?? prev.dbPlan } : {}),
   };
   if (input.companyName) db.company = { ...db.company, name: input.companyName.trim() };
-  log(db, ctx, "settings", `운영 설정 변경 — 원가 반영: ${db.settings.costApproval === "review" ? "본사 공무 확인 후" : "저장 즉시"} · 기본 일당 ${fmtMan(db.settings.laborDayRate)} · 출근 ${db.settings.attendanceMode === "qr" ? "현장 QR+GPS" : "GPS"}${(prev.morningBrief === false) !== (db.settings.morningBrief === false) ? ` · 아침 알림 ${db.settings.morningBrief === false ? "끔" : "켬"}` : ""}`);
+  log(db, ctx, "settings", `운영 설정 변경 — 원가 반영: ${db.settings.costApproval === "review" ? "본사 공무 확인 후" : "저장 즉시"} · 기본 일당 ${fmtMan(db.settings.laborDayRate)} · 출근 ${db.settings.attendanceMode === "qr" ? "현장 QR+GPS" : "GPS"}${(prev.morningBrief === false) !== (db.settings.morningBrief === false) ? ` · 아침 알림 ${db.settings.morningBrief === false ? "끔" : "켬"}` : ""}${prev.dbPlan !== db.settings.dbPlan ? ` · DB 요금제 ${db.settings.dbPlan === "pro" ? "유료 Pro" : "무료"}로 셈` : ""}`);
   touch(db, ctx);
   return { db, result: { settings: db.settings } };
 }

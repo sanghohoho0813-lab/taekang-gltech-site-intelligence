@@ -80,6 +80,7 @@ test("내역서: 없는 날짜는 받지 않고, 거래처를 바꾸면 기간�
   await page.goto("/finance/statement?from=2026-02-30");
   await expect(page.getByTestId("statement-from")).not.toHaveValue("2026-02-30");
   await expect(page).toHaveTitle(/^거래처내역서_.+_2026-11-04$/);
+  await expect(page.getByTestId("statement-client")).toBeVisible(); // evaluateAll은 기다리지 않는다
   const names = await page.getByTestId("statement-client").locator("option").evaluateAll((os) => os.map((o) => (o as HTMLOptionElement).value));
   await page.getByTestId("statement-to").fill("2026-08-15");
   await expect(page).toHaveURL(/to=2026-08-15/);
