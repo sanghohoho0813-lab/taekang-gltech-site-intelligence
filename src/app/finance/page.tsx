@@ -190,7 +190,9 @@ const enteredToday = (r: { createdAt?: string }) => !!r.createdAt && todayIso(ne
 
 function BillingHistory({ db }: { db: DemoDB }) {
   const rows = [...db.billings].sort((a, b) => b.billedDate.localeCompare(a.billedDate));
-  const older = useOlder(rows, { keep: enteredToday, testId: "billing-older" });
+  // 아직 못 받은 기성은 오래됐어도 접지 않는다 (D-105 약속 · D-110)
+  const unpaid = new Set(db.sites.flatMap((s) => receivableAging(db, s.id).map((a) => a.billingId)));
+  const older = useOlder(rows, { keep: (b) => enteredToday(b) || unpaid.has(b.id), testId: "billing-older" });
   return (
     <Card>
       <CardHeader title="기성청구 이력 (확정)" />

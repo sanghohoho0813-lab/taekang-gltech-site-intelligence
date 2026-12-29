@@ -99,9 +99,14 @@ function paceProfit(db: DemoDB, siteId: string, gap: number): PaceProfit | undef
   return { now: f.expectedProfit, atPace, marginNow: m(f.expectedProfit), marginAtPace: m(atPace) };
 }
 
-/** 이 현장에 들어온 첫 노무비 날짜 (취소·반려 제외) */
-function firstLaborDate(db: DemoDB, siteId: string): string | undefined {
-  return db.costEntries.reduce<string | undefined>((a, e) => (e.siteId === siteId && e.category === "labor" && e.status === "active" && (!a || e.date < a) ? e.date : a), undefined);
+/**
+ * 착공 뒤 노무비가 비어 있는 날 수 (첫 노무비까지 · 취소·반려 제외).
+ * 지난 노무비를 가져왔거나 시작 전 원가로 넣은 현장은 0 — ‘9~11월 노무비 합계’처럼 한 줄로 넣어도 이미 넣은 것이다 (D-110)
+ */
+function missingLaborDays(db: DemoDB, site: Site): number {
+  const labor = db.costEntries.filter((e) => e.siteId === site.id && e.category === "labor" && e.status === "active");
+  if (!labor.length || labor.some((e) => e.importBatchId || e.source === "SEED")) return 0;
+  return days(site.startDate, labor.reduce((a, e) => (e.date < a ? e.date : a), labor[0].date));
 }
 
 export function laborPace(db: DemoDB, site: Site, today: string): LaborPace {
@@ -125,12 +130,11 @@ export function laborPace(db: DemoDB, site: Site, today: string): LaborPace {
     return { ...base, level: "stale", text: `공정률을 ${staleDays}일 동안 바꾸거나 확인하지 않았습니다 — 공정률을 최신으로 고치면 속도가 맞게 나옵니다` };
   const tol = Math.max(c.eac * PACE_GAP_RATIO, PACE_GAP_WON);
   if (gap >= tol) return judged("over", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(gap)} 많습니다`);
+  // 공사 중에 앱을 쓰기 시작하면 그 전 노무비가 없어 ‘적게 든다’나 ‘비슷하다’로 보인다 — 실제로는 많이 나가고 있을 수 있어 비교하지 않는다 (D-108 · ‘비슷하다’도 D-110)
+  const quiet = missingLaborDays(db, site);
+  if (quiet >= PACE_MISSING_DAYS)
+    return { ...base, level: "na", text: `착공 뒤 ${quiet}일 동안의 노무비가 없습니다 — 앱을 쓰기 전 노무비가 빠졌다면 속도가 실제보다 낮게 나와 비교하지 않습니다. ‘자료 이관·점검’에서 지난 원가를 가져오면 계산합니다` };
   if (-gap >= tol) {
-    // 공사 중에 앱을 쓰기 시작하면 그 전 노무비가 없어 ‘노무비가 적게 든다’로 보인다 — 이익을 크게 보이게 하는 쪽이라 비교하지 않는다 (D-108)
-    const first = firstLaborDate(db, site.id);
-    const quiet = first ? days(site.startDate, first) : 0;
-    if (quiet >= PACE_MISSING_DAYS)
-      return { ...base, level: "na", text: `착공 뒤 ${quiet}일 동안의 노무비가 없습니다 — 앱을 쓰기 전 노무비가 빠졌다면 속도가 실제보다 낮게 나와 비교하지 않습니다. ‘자료 이관·점검’에서 지난 원가를 가져오면 계산합니다` };
     return judged("under", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상 ${man(c.eac)}보다 ${man(-gap)} 적습니다 (잔여예상이 넉넉하면 이익이 실제보다 작게 보입니다)`);
   }
   return judged("ok", `이 속도면 완공 노무비 ${man(projected)} — 지금 잡힌 노무 예상과 비슷합니다`);

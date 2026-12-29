@@ -209,6 +209,7 @@ export function MonthlyReport({ db, month, months, years, today, onPick, focusSe
           {r.totals.deducted ? ` − 이달 발주처 공제 ${man(r.totals.deducted)}` : ""}
           {r.totals.retentionAtEnd ? ` · 그중 유보금 ${man(r.totals.retentionAtEnd)} (나중에 받을 돈)` : ""}
           {!running && !zero(nowOut - r.totals.outstandingAtEnd) ? ` · 지금 미수는 ${man(nowOut)} (그 뒤 기성·입금·공제 반영)` : ""}
+          {r.quietAr.n ? ` · 이 달에 움직임이 없던 현장 ${r.quietAr.n}곳의 미수 ${man(r.quietAr.amount)}은 따로 있습니다` : ""}
         </p>
         <ul className="space-y-1.5 px-5 py-4" data-testid="report-month-bullets">
           {bullets.map((b, i) => (

@@ -9,7 +9,7 @@ import { activeAt, entryEacImpact, siteEacImpacts, siteFinancials } from "./calc
 import { laborEstimate, type LaborSite } from "./labor";
 import { isOpenShift, minutesOf, overlapPairs, periodSummary, type MonthRow } from "./attendance";
 import { fmtMd, todayIso } from "./format";
-import { activeAdjustments, deductedTotal, retentionOpen } from "./receivables";
+import { activeAdjustments, outstandingOn, retentionOpen } from "./receivables";
 import { activeStatement, activeStatements, enteredLabor, statementSiteFor } from "./payrollApply";
 
 export interface CloseSiteMoney {
@@ -143,6 +143,8 @@ export interface MonthCloseReport {
   ended: boolean;
   money: CloseSiteMoney[];
   totals: { billed: number; received: number; outstandingAtEnd: number; costTotal: number; pending: number; changeApproved: number; deducted: number; retentionAtEnd: number };
+  /** 이 달에 움직임이 없어 위 현장 목록에 없지만 받을 돈이 남은 현장 (준공 뒤 미수·유보금 · D-110) — 합계에는 넣지 않고 따로 알린다 */
+  quietAr: { n: number; amount: number };
   /** 달이 끝난 뒤에 손익에 들어온 이 달 날짜 원가 (D-79 — 인쇄해 둔 마감본과 숫자가 달라지는 이유) */
   late: { n: number; amount: number };
   /** 달이 끝난 뒤에 넣은 이 달 날짜 기성·입금 (넣은 시각이 남은 것만 · D-83) */
@@ -269,10 +271,7 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
   const name = (id: string) => db.users.find((u) => u.id === id)?.name ?? "알 수 없음";
 
   // ── 금액 ──
-  const endAr = (siteId: string) =>
-    db.billings.filter((x) => x.siteId === siteId && x.status === "confirmed" && x.billedDate <= to).reduce((a, x) => a + x.amount, 0) -
-    db.payments.filter((x) => x.siteId === siteId && x.receivedDate <= to).reduce((a, x) => a + x.amount, 0) -
-    deductedTotal(db, siteId, to);
+  const endAr = (siteId: string) => outstandingOn(db, siteId, to);
   const money: CloseSiteMoney[] = sites.map((site) => {
     const bills = db.billings.filter((x) => x.siteId === site.id && x.status === "confirmed");
     const pays = db.payments.filter((x) => x.siteId === site.id);
@@ -294,6 +293,9 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
       changeApproved: db.changeOrders.filter((c) => c.siteId === site.id && c.status === "approved" && c.decidedAt && inRange(kst(c.decidedAt), from, to)).reduce((a, c) => a + (c.approvedAmount ?? c.amount), 0),
     };
   });
+  const listed = new Set(sites.map((s) => s.id));
+  const quiet = db.sites.filter((s) => !listed.has(s.id)).map((s) => endAr(s.id)).filter((v) => v !== 0);
+  const quietAr = { n: quiet.length, amount: quiet.reduce((a, v) => a + v, 0) };
   const sum = (f: (m: CloseSiteMoney) => number) => money.reduce((a, m) => a + f(m), 0);
   const lateEntries = ended ? db.costEntries.filter((e) => e.status === "active" && inRange(e.date, from, to) && kst(activeAt(e)) > b.to) : [];
   const late = { n: lateEntries.length, amount: lateEntries.reduce((a, e) => a + e.amount, 0) };
@@ -436,7 +438,7 @@ export function monthClose(db: DemoDB, month: string, today = todayIso()): Month
     else if (remaining > 0 && closed) items.push({ kind: "settle", text: `${s.shortName} 준공${when} — 원가 마감 때 청구서 대기로 남긴 ${man(remaining)}이 있습니다. 청구서가 오면 원가로 넣고, 안 오면 0으로 정리하세요`, href: `/sites/${s.id}?tab=cost`, action: { kind: "closeout", siteId: s.id } });
   }
   for (const s of completedSites) if (!s.warranty?.completedDate) items.push({ kind: "completion", text: `${s.shortName} — 상태는 준공인데 준공일이 없습니다`, href: `/sites/${s.id}?tab=requests` });
-  return { month, from, to, ended, money, totals, late, lateMoney, profit, labor, people, items, completedSites };
+  return { month, from, to, ended, money, totals, quietAr, late, lateMoney, profit, labor, people, items, completedSites };
 }
 
 

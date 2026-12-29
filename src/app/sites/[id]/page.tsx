@@ -685,13 +685,16 @@ function fmtWonEok(v: number) {
   return `${fmtEok(v)} (${v.toLocaleString("ko-KR")}원)`;
 }
 
+/** 오늘 넣은 것 — 지난 날짜로 넣어도 바로 보이게 (D-105 약속 · D-110에서 현장 화면에도) */
+const enteredToday = (r: { createdAt?: string }) => !!r.createdAt && todayIso(new Date(r.createdAt)) === todayIso();
+
 function BillingTab({ db, site, f }: { db: DemoDB; site: Site; f: SiteFinancials }) {
   // 최근 것부터 — 아직 못 받은 기성은 오래됐어도 늘 보인다 (D-105)
   const bills = db.billings.filter((b) => b.siteId === site.id).sort((a, b) => b.billedDate.localeCompare(a.billedDate));
   const pays = db.payments.filter((p) => p.siteId === site.id).sort((a, b) => b.receivedDate.localeCompare(a.receivedDate));
   const aging = receivableAging(db, site.id);
-  const olderBills = useOlder(bills, { keep: (b) => aging.some((x) => x.billingId === b.id), testId: "site-billing-older" });
-  const olderPays = useOlder(pays, { testId: "site-payment-older" });
+  const olderBills = useOlder(bills, { keep: (b) => enteredToday(b) || aging.some((x) => x.billingId === b.id), testId: "site-billing-older" });
+  const olderPays = useOlder(pays, { keep: enteredToday, testId: "site-payment-older" });
   return (
     <div className="grid grid-cols-1 gap-5 @min-[900px]:grid-cols-2">
       <Card>

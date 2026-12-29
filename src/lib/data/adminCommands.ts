@@ -100,7 +100,7 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
   const stages = (input.stages ?? []).filter((s) => s.name?.trim());
   stages.forEach((s, i) => {
     if (!DATE_RE.test(s.startDate) || !DATE_RE.test(s.endDate) || s.endDate < s.startDate) errors[`stages.${i}`] = "공정 단계 기간을 확인해주세요.";
-    if (s.progressPct !== undefined && (s.progressPct < 0 || s.progressPct > 100)) errors[`stages.${i}`] = "공정률은 0~100";
+    if (s.progressPct !== undefined && (typeof s.progressPct !== "number" || !Number.isFinite(s.progressPct) || s.progressPct < 0 || s.progressPct > 100)) errors[`stages.${i}`] = "공정률은 0~100";
   });
   if (!input.id && input.progressPct !== undefined && (typeof input.progressPct !== "number" || !Number.isFinite(input.progressPct) || input.progressPct < 0 || input.progressPct > 100)) errors.progressPct = "공정률은 0~100 사이로 넣어 주세요.";
   const dupShort = db0.sites.find((s) => s.shortName === shortName && s.id !== input.id);
@@ -493,6 +493,8 @@ export function updateProgress(db0: DemoDB, input: UpdateProgressInput, ctx: Ctx
   site.progressPct = Math.round(input.progressPct);
   // 본사가 공정률 창에서 저장하면 값이 같아도 ‘확인한 날’ (D-100 노무비 속도)
   site.progressAt = nowIso(ctx);
+  // 0%라고 저장한 것도 ‘기록 있음’ — 활동 이력은 최근 300건만 내려와 오래되면 사라진다 (D-110)
+  site.progressSet = true;
   for (const s of input.stages ?? []) {
     const st = site.stages.find((x) => x.id === s.id);
     if (st) st.progressPct = Math.round(s.progressPct);

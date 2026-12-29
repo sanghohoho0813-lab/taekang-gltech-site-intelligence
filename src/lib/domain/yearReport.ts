@@ -8,8 +8,8 @@ import type { CostCategory, DemoDB, Site } from "./types";
 import { COST_CATEGORIES } from "./labels";
 import { siteFinancials } from "./calc";
 import { closeSites, monthBounds, profitEvents, type CloseProfitEvent } from "./monthClose";
-import { currentClose, firstUseDate } from "./closeRecord";
-import { activeAdjustments, deductedTotal, retentionOpen } from "./receivables";
+import { changesAfterClose, currentClose, firstUseDate } from "./closeRecord";
+import { activeAdjustments, deductedTotal, outstandingOn, retentionOpen } from "./receivables";
 import { activeStatements } from "./payrollApply";
 import { defectRows, defectStats, type DefectStats } from "./defects";
 import { todayIso } from "./format";
@@ -29,7 +29,7 @@ export type YearMonthState =
   | "open"
   | "closed"
   | "confirmed"
-  /** 그 달에 일한 현장이 없음 */
+  /** 앱을 쓰기 시작한 뒤인데 그 달에 일한 현장이 없음 */
   | "none";
 
 export interface YearMonth {
@@ -43,6 +43,8 @@ export interface YearMonth {
   changeApproved: number;
   /** 기성·입금·원가 기록이 하나라도 있는지 */
   hasMoney: boolean;
+  /** 마감(확인) 뒤에 바뀐 것 수 (D-110) */
+  changes: number;
 }
 
 export interface YearSite {
@@ -50,7 +52,7 @@ export interface YearSite {
   contract: number;
   /** 그해 끝까지 승인된 변경공사 누계 */
   changeTotal: number;
-  /** 계약금액 (변경 포함 · 그해 끝 기준) */
+  /** 계약금액 (지금 원 계약 + 그해 끝까지 승인된 변경) */
   adjusted: number;
   /** 전년도 끝까지 확정 기성 누계 */
   billedBefore: number;
@@ -68,6 +70,8 @@ export interface YearSite {
   /** 그해 끝 기준 예상이익 (지금 − 그 뒤 바뀐 것) */
   profitAtEnd: number;
   completedDate?: string;
+  /** 그해에 움직임은 없었지만 받을 돈·남은 계약이 있어 넣은 현장 (D-110) */
+  quiet?: true;
 }
 
 export interface YearClient {
@@ -111,10 +115,14 @@ export interface YearReport {
   defects: DefectStats;
   /** 믿기 전에 볼 것 — 비어 있으면 빠진 것 없음 */
   gaps: {
-    /** 현장은 있었는데 기성·입금·원가가 하나도 없는, 앱을 쓰기 전 달 */
+    /** 앱을 쓰기 전이고 기성·입금·원가가 하나도 없는 달 */
     noData: string[];
     /** 끝났는데 마감하지 않은 달 */
     open: string[];
+    /** 마감(확인) 뒤에 숫자가 바뀐 달 */
+    changed: string[];
+    /** 그해가 지난 뒤 원 계약금액을 고친 현장 이름 */
+    contractEdited: string[];
     /** 마감했는데 대표 확인 전인 달 */
     unconfirmed: string[];
     /** 노무비 명세서를 올리기 시작한 뒤 빠진 달 */
@@ -139,6 +147,15 @@ export function yearOptions(db: Pick<DemoDB, "sites" | "billings" | "payments" |
   return out;
 }
 
+/** 그날에 남은 돈이 있는 현장 — 미수, 또는 준공하지 않은 현장의 남은 계약 (준공한 현장의 계약 차이는 정산이 끝난 것으로 본다) */
+function carriesOver(db: DemoDB, site: Site, day: string): boolean {
+  if (outstandingOn(db, site.id, day) !== 0) return true;
+  if (site.status === "completed") return false;
+  const approved = db.changeOrders.filter((c) => c.siteId === site.id && c.status === "approved" && c.decidedAt && kst(c.decidedAt) <= day).reduce((a, c) => a + (c.approvedAmount ?? c.amount), 0);
+  const billed = db.billings.filter((x) => x.siteId === site.id && x.status === "confirmed" && x.billedDate <= day).reduce((a, x) => a + x.amount, 0);
+  return (db.contracts.find((c) => c.siteId === site.id)?.contractAmount ?? 0) + approved - billed > 0;
+}
+
 /** 현장 준공일 — 하자보증에 넣은 준공·인도일 (준공 처리한 현장만) */
 const completedOn = (s: Site) => (s.status === "completed" ? s.warranty?.completedDate : undefined);
 
@@ -147,7 +164,9 @@ export function yearReport(db: DemoDB, year: number, today = todayIso()): YearRe
   const last = `${year}-12-31`;
   const to = last < today ? last : today;
   const ended = last < today;
-  const yearSites = closeSites(db, from, to);
+  // 그해에 움직인 현장 + 움직임은 없었지만 그해 끝에 받을 돈이나 남은 계약(보류 현장)이 있는 현장 — 준공한 뒤 못 받은 돈이 다음 해 ‘미수’에서 사라지던 문제 (D-110)
+  const moved = new Set(closeSites(db, from, to).map((s) => s.id));
+  const yearSites = db.sites.filter((s) => moved.has(s.id) || (s.startDate <= to && carriesOver(db, s, to)));
   const ids = new Set(yearSites.map((s) => s.id));
   const started = firstUseDate(db) ?? today;
 
@@ -194,6 +213,7 @@ export function yearReport(db: DemoDB, year: number, today = todayIso()): YearRe
       costTotal: sum(COST_CATEGORIES, (c) => cost[c]),
       profitNet: sum(events.filter((e) => e.site.id === site.id), (e) => e.amount),
       profitAtEnd: f.expectedProfit - after,
+      ...(moved.has(site.id) ? {} : { quiet: true }),
       completedDate: completedOn(site),
     };
   });
@@ -202,13 +222,14 @@ export function yearReport(db: DemoDB, year: number, today = todayIso()): YearRe
   const months: YearMonth[] = Array.from({ length: 12 }, (_, i) => {
     const month = `${year}-${String(i + 1).padStart(2, "0")}`;
     const b = monthBounds(month);
-    if (b.from > today) return { month, state: "future", billed: 0, received: 0, cost: 0, profitNet: 0, changeApproved: 0, hasMoney: false };
+    if (b.from > today) return { month, state: "future", billed: 0, received: 0, cost: 0, profitNet: 0, changeApproved: 0, hasMoney: false, changes: 0 };
     const mTo = b.to < today ? b.to : today;
     const mBills = bills.filter((x) => inRange(x.billedDate, b.from, mTo));
     const mPays = pays.filter((x) => inRange(x.receivedDate, b.from, mTo));
     const mCosts = activeCosts.filter((e) => inRange(e.date, b.from, mTo));
     const rec = currentClose(db, month);
-    const state: YearMonthState = b.to >= today ? "running" : rec ? (rec.confirmedAt ? "confirmed" : "closed") : !closeSites(db, b.from, b.to).length ? "none" : b.to < started ? "before" : "open";
+    // 앱을 쓰기 전 달은 등록된 현장이 없어도 ‘일한 현장 없음’이라고 하지 않는다 — 앱 전에 끝나 등록하지 않은 공사가 있을 수 있다 (D-110)
+    const state: YearMonthState = b.to >= today ? "running" : rec ? (rec.confirmedAt ? "confirmed" : "closed") : b.to < started ? "before" : !closeSites(db, b.from, b.to).length ? "none" : "open";
     return {
       month,
       state,
@@ -218,6 +239,7 @@ export function yearReport(db: DemoDB, year: number, today = todayIso()): YearRe
       profitNet: sum(events.filter((e) => inRange(e.date, b.from, mTo)), (e) => e.amount),
       changeApproved: sum(approvedCos.filter((c) => inRange(kst(c.decidedAt!), b.from, mTo)), coAmount),
       hasMoney: mBills.length + mPays.length + mCosts.length > 0,
+      changes: rec && b.to < today ? changesAfterClose(db, rec, today).count : 0,
     };
   });
 
@@ -289,10 +311,18 @@ export function yearReport(db: DemoDB, year: number, today = todayIso()): YearRe
     gaps: {
       noData: endedMonths.filter((m) => m.state === "before" && !m.hasMoney).map((m) => m.month),
       open: endedMonths.filter((m) => m.state === "open").map((m) => m.month),
+      changed: endedMonths.filter((m) => m.changes > 0).map((m) => m.month),
+      contractEdited: ended ? contractEditedAfter(db, ids, to) : [],
       unconfirmed: endedMonths.filter((m) => m.state === "closed").map((m) => m.month),
       noStatement: firstStatement ? endedMonths.filter((m) => m.month >= firstStatement && !statements.some((s) => s.month === m.month)).map((m) => m.month) : [],
     },
   };
+}
+
+/** 그해가 지난 뒤 원 계약금액을 고친 현장 — 앱은 예전 계약금액을 따로 두지 않아, 그해 표에 고친 뒤 금액이 나온다 (D-110) */
+function contractEditedAfter(db: DemoDB, ids: Set<string>, to: string): string[] {
+  const hit = new Set((db.profitAdjustments ?? []).filter((a) => ids.has(a.siteId) && kst(a.at) > to && a.text.startsWith("원 계약 변경")).map((a) => a.siteId));
+  return db.sites.filter((s) => hit.has(s.id)).map((s) => s.shortName || s.name);
 }
 
 /** ‘1~10월, 12월’처럼 이어진 달을 묶어 적는다 */

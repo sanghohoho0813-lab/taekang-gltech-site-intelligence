@@ -72,7 +72,9 @@ test("기성·수금: 이력은 최근 5건 + 모두 보기 · 방금 넣은 옛
   await expect(older).toHaveText("모두 보기 (8건)");
   const rows = page.locator('[data-testid="billing-row"]');
   await expect(rows).toHaveCount(8);
-  await expect(rows.filter({ visible: true })).toHaveCount(5);
+  // 최근 5건 + 오래됐지만 아직 못 받은 기성 1건 (못 받은 기성은 접지 않는다 · D-110)
+  await expect(rows.filter({ visible: true })).toHaveCount(6);
+  await expect(rows.last()).toBeHidden();
   // 입금 6건: 한 건만 넘치므로 접지 않는다
   await expect(page.getByTestId("payment-older")).toHaveCount(0);
   // 인쇄: 접힌 줄까지 모두, 단추는 없음
@@ -87,7 +89,9 @@ test("기성·수금: 이력은 최근 5건 + 모두 보기 · 방금 넣은 옛
   // 오늘 입력한 것은 날짜가 옛날이어도 접지 않는다 — 넣었는데 안 보인다고 두 번 넣지 않게
   await patchDb(page, `const b = db.billings.slice().sort((x, y) => x.billedDate.localeCompare(y.billedDate))[0]; b.createdAt = "2026-11-04T01:00:00.000Z";`);
   await page.reload();
-  await expect(rows.filter({ visible: true })).toHaveCount(8 - 2);
+  // 5건 + 못 받은 기성 1건 + 오늘 넣은 1건 = 7건 — 한 건만 남으면 접지 않으므로 8건 모두 보인다
+  await expect(rows.last()).toBeVisible();
+  await expect(rows.filter({ visible: true })).toHaveCount(8);
 });
 
 test("변경공사: 끝난 건은 최근 5건 · 주소(#co-…)로 오면 접힌 건도 펼쳐서 보여 준다", async ({ page }) => {

@@ -35,6 +35,13 @@ export interface PendingItem {
   href: string;
 }
 
+/**
+ * 보이는 순서 (D-110) — 오늘 사람이 기다리는 일을 앞에, 달마다·주마다 하는 일은 뒤에.
+ * 휴대폰은 앞의 4가지만 펼쳐 보여, 연초처럼 백업·마감·명세서가 겹치면 기한 지난 작업지시와 고객 요청이 접힌 곳에 숨던 문제.
+ */
+const ORDER: PendingKey[] = ["integrity", "signup", "wo-late", "defect", "partner", "fix", "cost", "report", "wo-done", "co", "close-change", "close", "close-confirm", "payroll", "labor", "pace", "pace-stale", "backup", "warranty", "feedback", "ready"];
+const rank = (k: PendingKey) => (ORDER.includes(k) ? ORDER.indexOf(k) : ORDER.length);
+
 /** role: 대표 확인 대기는 대표 화면에만 (공무 합계를 부풀리지 않게 · D-82 점검). 없으면(아침 알림 등) 모두 */
 export function pendingItems(db: DemoDB, today: string, live: boolean, role?: string): PendingItem[] {
   const wos = db.workOrders ?? [];
@@ -51,7 +58,7 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
   ];
   // 숫자 맞추기 점검의 빨간 줄 (D-85) — 화면끼리 숫자가 다르면 생기면 안 되는 일이라 맨 위에
   const integrityErr = moneyIntegrity(db, today).filter((c) => c.level === "err").length;
-  return [
+  const items: PendingItem[] = [
     ...(integrityErr ? [{ key: "integrity" as const, label: "숫자 맞추기 점검 — 화면끼리 다른 숫자 (개발 담당에게 알림)", n: integrityErr, href: "/data#integrity" }] : []),
     // 회원가입 승인 대기 (D-90) — 서버가 승인 담당에게만 숫자를 준다
     ...(db.signup?.canApprove && db.signup.pending ? [{ key: "signup" as const, label: "가입 신청 — 승인 대기", n: db.signup.pending, href: "/admin?tab=members#signups" }] : []),
@@ -95,4 +102,5 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     { key: "ready", label: "빠진 운영 자료 (현장 위치·담당·기성 이력 등)", n: readinessAll(db, today).missing, href: "/data" },
     ...(live ? [{ key: "cost" as const, label: "공무 확인 대기 원가", n: db.costEntries.filter((e) => e.status === "pending").length, href: "/admin?tab=review" }] : []),
   ];
+  return items.sort((a, b) => rank(a.key) - rank(b.key));
 }

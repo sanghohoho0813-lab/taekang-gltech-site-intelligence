@@ -113,8 +113,9 @@ describe("D-107 한 해 정리", () => {
     db.laborStatements = [];
     db.costEntries = db.costEntries.filter((e) => e.siteId === s.id).slice(0, 1).map((e) => ({ ...e, source: "FIELD", date: "2026-12-05", createdAt: "2026-11-05T03:00:00Z" }) as typeof e);
     const r = yearReport(db, 2026, TODAY);
-    expect(r.months.filter((m) => m.state === "none").map((m) => m.month)).toEqual(["2026-01", "2026-02"]);
-    expect(monthRanges(r.gaps.noData)).toBe("3~10월");
+    // 등록된 현장이 없던 1~2월도 ‘일한 현장 없음’으로 단정하지 않는다 — 앱 전에 끝나 등록하지 않은 공사가 있을 수 있다 (D-110)
+    expect(r.months.filter((m) => m.state === "none")).toEqual([]);
+    expect(monthRanges(r.gaps.noData)).toBe("1~10월");
     expect(r.gaps.open).toEqual(["2026-11"]);
     expect(r.months.at(-1)!.state).toBe("running");
     expect(r.gaps.noStatement).toEqual([]);

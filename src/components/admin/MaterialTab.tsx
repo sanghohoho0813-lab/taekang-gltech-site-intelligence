@@ -31,8 +31,7 @@ export function MaterialTab({ db, site }: { db: DemoDB; site: Site }) {
   const install = siteInstallPct(db, site.id);
   const items = site.materials ?? [];
   const moves = (db.materialMoves ?? []).filter((m) => m.siteId === site.id).sort((a, b) => b.at.localeCompare(a.at));
-  const shownMoves = moves.slice(0, 40);
-  const older = useOlder(shownMoves, { testId: "material-older" });
+  const older = useOlder(moves, { testId: "material-older" });
   const itemOf = (id: string) => items.find((i) => i.id === id);
 
   const csv = () => {
@@ -141,7 +140,7 @@ export function MaterialTab({ db, site }: { db: DemoDB; site: Site }) {
             }
           />
           <ul className="divide-y divide-line px-5 pb-3" data-testid="material-moves">
-            {shownMoves.map((m, i) => {
+            {moves.map((m, i) => {
               const it = itemOf(m.itemId);
               const photo = m.photoId ? db.photos.find((p) => p.id === m.photoId) : undefined;
               // 현장 직원은 오늘 남긴 본인 기록만 (서버도 같은 규칙)

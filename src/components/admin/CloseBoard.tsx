@@ -213,6 +213,11 @@ export function CloseBoard() {
             </tbody>
           </table>
         </div>
+        {r.quietAr.n > 0 && (
+          <p className="num border-t border-line px-5 py-2.5 text-[0.78rem] text-ink-2" data-testid="close-quiet-ar">
+            이 달에 움직임이 없던 현장 {r.quietAr.n}곳의 미수 {won(r.quietAr.amount)}은 위 표에 없습니다 (준공 뒤 못 받은 돈·유보금) — ‘기성·수금’에서 봅니다.
+          </p>
+        )}
         {/* 마감 기록이 있으면 ‘마감 뒤 바뀐 것’(맨 위 카드)이 정확한 비교라 이 안내는 마감 전에만 (D-82 공무 점검) */}
         {r.late.n > 0 && !currentClose(db, chosen) && (
           <p className="mx-5 mt-2 rounded-lg bg-surface-2 px-3 py-2 text-[0.8rem] text-ink-2" data-testid="close-late">

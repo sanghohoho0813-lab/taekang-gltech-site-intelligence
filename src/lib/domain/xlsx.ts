@@ -444,6 +444,8 @@ export interface SheetSpec {
   typed?: boolean;
   /** 늘 글자로 둘 열 (메모·제목·현장 등) — 메모의 ‘01012345678’이 숫자, ‘2026-11-05’가 날짜로 바뀌지 않게 (D-87 점검) */
   textCols?: number[];
+  /** 소수(52.5 공수)도 숫자로 쓸 칸 — 정하지 않은 칸의 소수는 글자로 둔다 (‘11.05’ 같은 날짜 글이 숫자로 바뀌지 않게 · D-110) */
+  decimalCols?: number[];
 }
 
 /** 서식 번호: 0 기본, 1 머리글(굵게·배경), 2 날짜(yyyy-mm-dd), 3 숫자(#,##0), 4 줄바꿈 */
@@ -453,6 +455,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 function sheetXml(s: SheetSpec): string {
   const typed = s.typed !== false;
   const textCols = new Set(s.textCols ?? []);
+  const decimalCols = new Set(s.decimalCols ?? []);
   const cols = s.widths?.length ? `<cols>${s.widths.map((w, i) => `<col min="${i + 1}" max="${i + 1}" width="${w}" customWidth="1"/>`).join("")}</cols>` : "";
   const pane = s.header ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/><selection pane="bottomLeft" activeCell="A2" sqref="A2"/></sheetView></sheetViews>` : `<sheetViews><sheetView workbookViewId="0"/></sheetViews>`;
   const rows = s.rows
@@ -465,6 +468,7 @@ function sheetXml(s: SheetSpec): string {
           const auto = !head && typed && !textCols.has(ci);
           if (auto && /^\d{4}-\d{2}-\d{2}$/.test(v) && Number.isFinite(toSerial(v))) return `<c r="${ref}" s="2"><v>${toSerial(v)}</v></c>`;
           if (auto && /^-?\d{1,15}$/.test(v)) return `<c r="${ref}" s="${Math.abs(Number(v)) >= 1000 ? 3 : 0}"><v>${Number(v)}</v></c>`;
+          if (auto && decimalCols.has(ci) && /^-?\d{1,12}\.\d{1,4}$/.test(v)) return `<c r="${ref}" s="0"><v>${Number(v)}</v></c>`;
           const st = head ? 1 : s.wrap ? 4 : 0;
           return `<c r="${ref}" s="${st}" t="inlineStr"><is><t xml:space="preserve">${esc(v)}</t></is></c>`;
         })

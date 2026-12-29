@@ -69,6 +69,8 @@ export interface Site {
   progressManual?: true;
   /** 공정률을 마지막으로 바꾸거나 확인한 시각 (D-100 노무비 속도 — 오래된 공정률로 경고하지 않게) */
   progressAt?: string;
+  /** 본사가 공정률 창에서 한 번이라도 저장했는지 — 0%도 기록이다 (D-110) */
+  progressSet?: true;
   /** 노무비 속도 알림을 이유를 적고 멈춤 (D-101) — 금액 없이 비율만 · 현장 직원·발주처에게는 보내지 않음 */
   laborPaceAck?: LaborPaceAck;
   stages: SiteStage[];

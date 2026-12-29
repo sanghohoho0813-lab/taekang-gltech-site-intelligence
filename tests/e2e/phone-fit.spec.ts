@@ -68,8 +68,27 @@ test("오래된 브라우저: 흰 화면 대신 업데이트 방법을 알리고
   const box = p.locator("#old-browser");
   await expect(box).toContainText("인터넷 앱이 오래되어 화면이 열리지 않을 수 있습니다");
   await expect(box).toContainText("iOS를 16.4 이상으로");
-  await expect(box).toContainText("다른 브라우저로 열기");
+  // 아이폰은 어느 브라우저로 열어도 같다 — 안드로이드 카카오톡에서만 안내 (D-110)
+  await expect(box).not.toContainText("다른 브라우저로 열기");
   await box.getByRole("button", { name: "그래도 계속 보기" }).click();
   await expect(box).toHaveCount(0);
   await old.close();
+});
+
+test("색만 조금 다른 브라우저(크롬 109)는 화면을 가리지 않는 띠로 한 번만 알린다", async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 780 });
+  await page.addInitScript(() => {
+    const real = CSS.supports.bind(CSS);
+    CSS.supports = ((...a: [string, string?]) => (String(a[1] ?? a[0]).includes("color-mix") ? false : a[1] === undefined ? real(a[0]) : real(a[0], a[1]))) as typeof CSS.supports;
+  });
+  await page.goto("/login");
+  const bar = page.locator("#old-browser");
+  await expect(bar).toContainText("조금 다르게 보일 수 있습니다");
+  // 화면 대부분은 그대로 쓸 수 있다
+  expect((await bar.boundingBox())!.height).toBeLessThan(260);
+  await bar.getByRole("button", { name: "알겠습니다" }).click();
+  await expect(bar).toHaveCount(0);
+  await page.reload();
+  await expect(page.locator("form, h1").first()).toBeVisible();
+  await expect(bar).toHaveCount(0);
 });

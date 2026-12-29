@@ -123,18 +123,18 @@ export function CardHeader({ title, sub, subFull, right, className }: { title: R
  */
 function useHashTarget(names: string, onHit: () => void) {
   const hit = useRef(onHit);
+  // 한 번 찾아간 주소는 기억한다 — 목록이 바뀔 때마다 그 자리로 다시 끌려가지 않게 (D-110)
+  const seen = useRef({ raw: "", done: false });
   useEffect(() => {
     hit.current = onHit;
   });
   useEffect(() => {
     if (!names) return;
     const list = names.split("\n");
-    let last = "";
-    let timer = 0;
     const check = () => {
       const raw = window.location.hash.slice(1);
-      if (raw === last) return;
-      last = raw;
+      if (raw !== seen.current.raw) seen.current = { raw, done: false };
+      if (seen.current.done) return;
       let h = raw;
       try {
         h = decodeURIComponent(raw);
@@ -142,15 +142,15 @@ function useHashTarget(names: string, onHit: () => void) {
         // 깨진 주소는 있는 그대로 비교
       }
       if (!h || !list.includes(h)) return;
+      seen.current.done = true;
       hit.current();
-      timer = window.setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: "start" }), 60);
+      window.setTimeout(() => document.getElementById(h)?.scrollIntoView({ block: "start" }), 60);
     };
     const later = () => window.setTimeout(check, 0);
     check();
     window.addEventListener("hashchange", check);
     window.addEventListener("click", later);
     return () => {
-      window.clearTimeout(timer);
       window.removeEventListener("hashchange", check);
       window.removeEventListener("click", later);
     };

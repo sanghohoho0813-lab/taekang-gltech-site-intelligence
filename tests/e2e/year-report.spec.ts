@@ -22,14 +22,19 @@ test("한 해 보기: ‘보기’에서 고르고, 달을 누르면 그 달로,
   await page.getByTestId("report-month").selectOption("2026");
   await expect(page).toHaveURL(/\/report\?year=2026$/);
   await expect(page.getByRole("heading", { name: "대표 보고서 · 2026년" })).toBeVisible();
-  // 일한 현장이 없던 달은 한 줄로 묶인다 — 나머지 달 + 묶인 줄
+  // 앱을 쓰기 전이라 기록이 없는 달은 한 줄로 묶인다 — 나머지 달 + 묶인 줄
   const rows = page.getByTestId("year-month-row");
   await expect(rows.last()).toHaveAttribute("data-month", "2026-12");
   const first = Number((await rows.first().getAttribute("data-month"))!.slice(5));
   expect(await rows.count()).toBe(13 - first);
-  if (first > 1) await expect(page.getByTestId("year-month-none")).toContainText("일한 현장이 없습니다");
-  // 막대 — 기성·입금·원가 세 줄, 열두 달
-  await expect(page.getByTestId("year-chart").getByRole("button")).toHaveCount(36);
+  expect(first).toBeGreaterThan(1);
+  await expect(page.getByTestId("year-month-before")).toContainText("앱을 쓰기 전이라 기록이 없습니다");
+  await expect(page.getByTestId("year-gaps")).toContainText("앱을 쓰기 전이라 기록이 없습니다");
+  // 막대 — 기성·입금·원가 세 줄, 열두 달. 열 수 없는 달(첫 현장 시작 전)은 눌러도 ‘볼 수 없습니다’로 가지 않게 잠근다 (D-110)
+  const bars = page.getByTestId("year-chart").getByRole("button");
+  await expect(bars).toHaveCount(36);
+  await expect(bars.first()).toBeDisabled();
+  await expect(bars.nth(11)).toBeEnabled();
 
   // 엑셀 — 파일을 받아 다시 읽는다
   const [dl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("year-xlsx").click()]);

@@ -50,7 +50,7 @@ export interface SitePlan {
  * 아무도 넣지 않은 0%를 ‘28일 늦음’으로 읽지 않게, 늦음 대신 ‘공정률 기록 없음’으로 알린다.
  */
 export function progressRecorded(db: Pick<DemoDB, "reports" | "activityLogs">, site: Site): boolean {
-  if (site.progressPct > 0 || site.stages.some((s) => s.progressPct > 0)) return true;
+  if (site.progressSet || site.progressPct > 0 || site.stages.some((s) => s.progressPct > 0)) return true;
   return db.reports.some((r) => r.siteId === site.id && !!r.progress && r.status !== "voided") || (db.activityLogs ?? []).some((l) => l.siteId === site.id && l.type === "progress");
 }
 

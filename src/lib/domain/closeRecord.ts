@@ -7,7 +7,7 @@ import type { DemoDB, MonthCloseRecord, MonthCloseSnapshot } from "./types";
 import { CATEGORY_LABEL } from "./labels";
 import { closeSites, monthBounds, monthClose, previousMonth, type MonthCloseReport } from "./monthClose";
 import { siteFinancials } from "./calc";
-import { fmtMan, fmtMd } from "./format";
+import { fmtMan, fmtMd, todayIso } from "./format";
 
 const inMonth = (d: string | undefined, from: string, to: string) => !!d && d >= from && d <= to;
 
@@ -219,7 +219,8 @@ export function firstUseDate(db: DemoDB): string | undefined {
   ]
     .filter(Boolean)
     .sort()[0];
-  return used ? used.slice(0, 10) : undefined;
+  // 시각은 세계 표준시로 저장된다 — 한국 날짜로 바꿔야 1일 아침 9시 전 첫 출근이 앞 달로 잡히지 않는다 (D-110)
+  return used ? todayIso(new Date(used)) : undefined;
 }
 
 export interface CloseState {

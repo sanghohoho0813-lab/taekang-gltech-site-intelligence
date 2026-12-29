@@ -6,7 +6,7 @@
  * 앱에 들어온 기록만 센 숫자라, 기록이 없는 달·마감 전인 달을 숫자보다 먼저 알린다.
  */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
 import { ArrowRight, FileSpreadsheet, Printer } from "lucide-react";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, EmptyState, cx } from "@/components/ui/primitives";
@@ -17,7 +17,7 @@ import { downloadBytes, XLSX_MIME } from "@/lib/browser/download";
 import type { DemoDB } from "@/lib/domain/types";
 import { siteFinancials } from "@/lib/domain/calc";
 import { monthRanges, yearReport, type YearMonth, type YearSite } from "@/lib/domain/yearReport";
-import { verifyYearFile, yearWorkbook, YEAR_STATE_LABEL } from "@/lib/domain/yearWorkbook";
+import { verifyYearFile, yearStateText, yearWorkbook } from "@/lib/domain/yearWorkbook";
 import { writeXlsx } from "@/lib/domain/xlsx";
 import { CATEGORY_LABEL } from "@/lib/domain/labels";
 import { fmtDate, fmtMan, fmtPct } from "@/lib/domain/format";
@@ -33,7 +33,8 @@ const mNo = (m: string) => `${Number(m.slice(5))}월`;
 
 export function YearReport({ db, year, years, months, today, onPick, focusSelect, userId }: { db: DemoDB; year: number; years: number[]; months: string[]; today: string; onPick: (v: string) => void; focusSelect?: boolean; userId: string }) {
   const toast = useToast();
-  const r = yearReport(db, year, today);
+  // 마감 뒤 바뀐 것까지 달마다 다시 계산하므로 자료가 바뀔 때만 (D-110)
+  const r = useMemo(() => yearReport(db, year, today), [db, year, today]);
   const t = r.totals;
   const endLabel = r.ended ? "연말" : "오늘";
   const g = r.gaps;
@@ -44,12 +45,16 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
   // 숫자를 믿기 전에 볼 것 — 손볼 수 있는 화면으로 바로
   const notes: { text: ReactNode; href?: string; warn?: boolean }[] = [];
   if (g.noData.length) notes.push({ warn: true, text: `${monthRanges(g.noData)}은 앱을 쓰기 전이라 기록이 없습니다 — 그때 기성·입금·원가가 있었다면 한 해 합은 실제보다 적습니다. 지난 자료를 넣으면 채워집니다.`, href: "/data" });
+  if (g.changed.length) notes.push({ warn: true, text: `${monthRanges(g.changed)}은 마감·확인 뒤에 숫자가 바뀌었습니다 — 아래는 지금 숫자입니다. 무엇이 바뀌었는지 보고 다시 확인하세요.`, href: `/close?month=${g.changed[0]}#close-changes` });
   if (g.open.length) notes.push({ warn: true, text: `${monthRanges(g.open)} 마감 전 — 숫자가 바뀔 수 있습니다.`, href: `/close?month=${g.open[0]}` });
   if (g.unconfirmed.length) notes.push({ text: `${monthRanges(g.unconfirmed)} 대표 확인 전`, href: `/close?month=${g.unconfirmed[0]}` });
   if (t.pending.n) notes.push({ text: `공무 확인 대기 원가 ${t.pending.n}건 ${man(t.pending.amount)} — 아래 원가에 넣지 않았습니다.`, href: "/admin?tab=review" });
+  if (g.contractEdited.length) notes.push({ text: `${g.contractEdited.join(", ")}: ${year}년이 지난 뒤 원 계약금액을 고쳤습니다 — 아래 계약·남은 계약은 고친 뒤 금액이라 ${year}년 말 계약서와 맞춰 보세요.` });
   if (g.noStatement.length) notes.push({ text: `노무비 명세서를 아직 올리지 않은 달: ${monthRanges(g.noStatement)}`, href: `/payroll?month=${g.noStatement[0]}` });
 
+  // 빈 달은 줄로 묶는다 — 앱을 쓰기 전이라 기록이 없는 달과 일한 현장이 없던 달은 뜻이 달라 따로
   const none = r.months.filter((m) => m.state === "none").map((m) => m.month);
+  const before = g.noData;
   const excel = async () => {
     // 시트끼리·화면과 맞춰 보고, 실제로 쓴 파일을 다시 읽어 한 번 더 맞춘다 (월 마감 엑셀과 같은 방식 · D-87)
     const w = yearWorkbook(db, r, { by: userId });
@@ -116,11 +121,11 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
       <Card className="print-card" data-testid="year-summary">
         <CardHeader title="1. 한 해 요약" sub="만 원 단위 · 부가세 별도" />
         <div className="grid grid-cols-1 gap-2 px-5 pb-5 @min-[520px]:grid-cols-2 @min-[520px]:gap-2.5 @min-[900px]:grid-cols-3">
-          <Tile label="기성" value={man(t.billed)} sub={versus(t.billed, r.prev?.billed, year)} testId="year-billed" />
-          <Tile label="입금" value={man(t.received)} sub={versus(t.received, r.prev?.received, year)} testId="year-received" />
-          <Tile label="원가" value={man(t.cost)} sub={versus(t.cost, r.prev?.cost, year)} testId="year-cost" />
-          <Tile label={`${endLabel} 미수`} value={man(t.outstandingAtEnd)} sub={t.retentionAtEnd ? `그중 유보금 ${man(t.retentionAtEnd)}` : undefined} testId="year-outstanding" />
-          <Tile label="예상이익 변화" value={zero(t.profitNet) ? "없음" : signed(t.profitNet)} valueCls={tone(t.profitNet)} sub={`${endLabel} 예상이익 합 ${man(r.sites.reduce((a, s) => a + s.profitAtEnd, 0))}`} testId="year-profit" />
+          <Tile label="기성" value={man(t.billed)} sub={versus(t.billed, r.prev?.billed, year, r.ended)} testId="year-billed" />
+          <Tile label="입금" value={man(t.received)} sub={versus(t.received, r.prev?.received, year, r.ended)} testId="year-received" />
+          <Tile label="원가" value={man(t.cost)} sub={versus(t.cost, r.prev?.cost, year, r.ended)} testId="year-cost" />
+          <Tile label={`${endLabel} 미수`} value={man(t.outstandingAtEnd)} sub={[t.retentionAtEnd ? `그중 유보금 ${man(t.retentionAtEnd)}` : "", t.deducted ? `${year}년 발주처 공제 ${man(t.deducted)}은 못 받는 돈이라 뺐습니다` : ""].filter(Boolean).join(" · ") || undefined} testId="year-outstanding" />
+          <Tile label="예상이익 변화" value={zero(t.profitNet) ? "없음" : signed(t.profitNet)} valueCls={tone(t.profitNet)} sub={`아래 현장의 ${endLabel} 예상이익 합 ${man(r.sites.reduce((a, s) => a + s.profitAtEnd, 0))}`} testId="year-profit" />
           <Tile label="승인된 변경공사" value={man(t.changeApproved)} sub={r.changeOrders.approved.n ? `${r.changeOrders.approved.n}건` : undefined} testId="year-change" />
         </div>
       </Card>
@@ -128,7 +133,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
       {/* 2. 달마다 */}
       <Card className="print-card" data-testid="year-months">
         <CardHeader title="2. 달마다" sub="달을 누르면 그 달 보고서가 열립니다" />
-        <MonthStrips months={r.months} onPick={onPick} />
+        <MonthStrips months={r.months} canOpen={(m) => months.includes(m)} onPick={onPick} />
         <div tabIndex={0} role="region" aria-label="달마다 표" className="overflow-x-auto border-t border-line">
           <table className="stack-table w-full min-w-[40rem] text-[0.84rem]">
             <thead>
@@ -141,6 +146,13 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
               </tr>
             </thead>
             <tbody className="num">
+              {before.length > 0 && (
+                <tr className="border-t border-line" data-testid="year-month-before">
+                  <td colSpan={6} className="stack-full px-3 py-2 pl-5 font-sans text-ink-3">
+                    {monthRanges(before)} — 앱을 쓰기 전이라 기록이 없습니다
+                  </td>
+                </tr>
+              )}
               {/* 일한 현장이 없던 달은 한 줄로 묶는다 (휴대폰에서 빈 달이 길게 이어지던 것) */}
               {none.length > 0 && (
                 <tr className="border-t border-line" data-testid="year-month-none">
@@ -150,7 +162,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
                 </tr>
               )}
               {r.months
-                .filter((m) => m.state !== "future" && m.state !== "none")
+                .filter((m) => m.state !== "future" && m.state !== "none" && !before.includes(m.month))
                 .map((m) => (
                   <tr key={m.month} className="border-t border-line" data-testid="year-month-row" data-month={m.month} data-state={m.state}>
                     <td className="stack-full whitespace-nowrap px-3 py-2 pl-5 font-sans font-bold">
@@ -183,7 +195,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
 
       {/* 3. 현장별 */}
       <Card data-testid="year-sites">
-        <CardHeader title="3. 현장별" sub="계약은 승인된 변경공사 포함 · 남은 계약 = 계약 − 기성 누계" />
+        <CardHeader title="3. 현장별" sub={`계약은 승인된 변경공사 포함 · 남은 계약 = 계약 − 기성 누계${r.ended ? " · 원 계약금액과 준공 상태는 지금 기준" : ""}`} />
         {r.sites.length ? (
           <div tabIndex={0} role="region" aria-label="현장별 표 (가로 스크롤)" className="overflow-x-auto border-t border-line">
             <table className="stack-table w-full min-w-[50rem] text-[0.84rem]">
@@ -226,7 +238,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
                 </span>
               </li>
             ))}
-            {!r.costByCategory.length && <li className="text-ink-3">올해 확정된 원가가 없습니다.</li>}
+            {!r.costByCategory.length && <li className="text-ink-3">{year}년에 확정된 원가가 없습니다.</li>}
           </ul>
           {r.statements.length > 0 && (
             <p className="num border-t border-line px-5 py-3 text-[0.84rem] text-ink-2" data-testid="year-statements">
@@ -263,7 +275,7 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
             <Line label="승인" value={cnt(r.changeOrders.approved)} />
             <Line label="반려" value={cnt(r.changeOrders.rejected)} />
             <Line label={`${endLabel} 결정 전`} value={cnt(r.changeOrders.waiting)} />
-            <Line label="하자 접수" value={`${r.defects.total}건${r.defects.total ? ` · 보수 끝 ${r.defects.repaired}건${r.defects.avgDays !== null ? ` (평균 ${r.defects.avgDays}일)` : ""} · 남은 것 ${r.defects.open}건` : ""}`} />
+            <Line label={r.ended ? "하자 접수 (처리는 지금까지)" : "하자 접수"} value={`${r.defects.total}건${r.defects.total ? ` · 보수 끝 ${r.defects.repaired}건${r.defects.avgDays !== null ? ` (평균 ${r.defects.avgDays}일)` : ""} · 남은 것 ${r.defects.open}건` : ""}`} />
           </dl>
         </Card>
 
@@ -296,8 +308,10 @@ export function YearReport({ db, year, years, months, today, onPick, focusSelect
 const cnt = (x: { n: number; amount: number }) => (x.n ? `${x.n}건 · ${man(x.amount)}` : "0건");
 
 /** 앞 해와 비교 — 앞 해 기록이 있을 때만 */
-function versus(v: number, prev: number | undefined, year: number): string | undefined {
+function versus(v: number, prev: number | undefined, year: number, ended: boolean): string | undefined {
   if (prev === undefined || zero(prev)) return undefined;
+  // 진행 중인 해를 앞 해 열두 달과 빼 보이면 크게 줄어든 것처럼 읽힌다 — 앞 해 전체 금액만 적는다 (D-110)
+  if (!ended) return `${year - 1}년 한 해 전체 ${man(prev)}`;
   return `${year - 1}년 ${man(prev)} · ${signed(v - prev)}`;
 }
 
@@ -321,7 +335,7 @@ function Line({ label, value }: { label: string; value: string }) {
   );
 }
 
-const StateBadge = ({ m }: { m: YearMonth }) => <Badge tone={m.state === "confirmed" ? "ok" : m.state === "open" ? "warn" : "neutral"}>{YEAR_STATE_LABEL[m.state]}</Badge>;
+const StateBadge = ({ m }: { m: YearMonth }) => <Badge tone={m.changes || m.state === "open" ? "warn" : m.state === "confirmed" ? "ok" : "neutral"}>{yearStateText(m)}</Badge>;
 
 function Money({ label, v, cls }: { label: string; v: number; cls?: string }) {
   return (
@@ -349,6 +363,7 @@ function SiteRow({ s, year, endLabel, marginPct }: { s: YearSite; year: number; 
         </Link>
         {s.site.status === "completed" && <span className="ml-1 text-[0.74rem] text-ink-3">준공{s.completedDate ? ` ${fmtDate(s.completedDate)}` : ""}</span>}
         {s.site.clientName && <span className="block text-[0.74rem] text-ink-3">{s.site.clientName}</span>}
+        {s.quiet && <span className="block text-[0.74rem] text-ink-3" data-testid="year-site-quiet">{year}년 움직임 없음 — 남은 돈·계약만</span>}
       </td>
       <Pair label="계약 (남은 계약)" main={man(s.adjusted)} sub={`남음 ${zero(s.left) ? "0원" : man(s.left)}`} warn={s.left < 0 && !zero(s.left)} />
       <Pair label={`${year}년 기성 (누계)`} main={dash(s.billed)} sub={`누계 ${man(s.billedTotal)}`} />
@@ -364,7 +379,7 @@ function SiteRow({ s, year, endLabel, marginPct }: { s: YearSite; year: number; 
  * 달마다 막대 — 기성·입금·원가를 같은 눈금으로 세 줄로 나눈다.
  * 한 그래프에 색 세 가지로 겹치면 일부 테마에서 색이 비슷해 구분되지 않아, 줄 이름으로 구분한다. 자세한 숫자는 바로 아래 표.
  */
-function MonthStrips({ months, onPick }: { months: YearMonth[]; onPick: (m: string) => void }) {
+function MonthStrips({ months, canOpen, onPick }: { months: YearMonth[]; canOpen: (m: string) => boolean; onPick: (m: string) => void }) {
   const max = Math.max(1, ...months.flatMap((m) => [m.billed, m.received, m.cost]));
   const rows = [
     { key: "billed", label: "기성" },
@@ -388,7 +403,7 @@ function MonthStrips({ months, onPick }: { months: YearMonth[]; onPick: (m: stri
                   <button
                     key={m.month}
                     type="button"
-                    disabled={future}
+                    disabled={future || !canOpen(m.month)}
                     onClick={() => onPick(m.month)}
                     title={future ? undefined : `${mNo(m.month)} ${row.label} ${man(v)}`}
                     aria-label={`${mNo(m.month)} ${row.label} ${future ? "아직" : man(v)}`}

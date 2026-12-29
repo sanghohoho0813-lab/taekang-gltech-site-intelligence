@@ -47,6 +47,15 @@ export function retentionNotDue(db: Pick<DemoDB, "receivableAdjustments">, siteI
     .reduce((s, a) => s + retentionLeft(a), 0);
 }
 
+/** 그날까지 미수 (기성 − 입금 − 공제) */
+export function outstandingOn(db: DemoDB, siteId: string, day: string): number {
+  return (
+    db.billings.filter((x) => x.siteId === siteId && x.status === "confirmed" && x.billedDate <= day).reduce((a, x) => a + x.amount, 0) -
+    db.payments.filter((x) => x.siteId === siteId && x.receivedDate <= day).reduce((a, x) => a + x.amount, 0) -
+    deductedTotal(db, siteId, day)
+  );
+}
+
 /** 이 기록의 한 줄 설명 */
 export function adjustmentLabel(a: Pick<ReceivableAdjustment, "kind" | "deductionType">): string {
   return a.kind === "retention" ? "유보금" : `공제 · ${DEDUCTION_LABEL[a.deductionType ?? "other"]}`;
@@ -60,4 +69,10 @@ export function adjustmentLabel(a: Pick<ReceivableAdjustment, "kind" | "deductio
  */
 export function vatExcludedPayment(bank: number, delayPenalty = 0): number {
   return Math.max(0, Math.round((bank - delayPenalty * 0.1) / 1.1));
+}
+
+/** 이 입금이 통장에 찍혔을 금액 (부가세 포함 · 계산) — 위 규칙의 거꾸로: 1.1 × 입금 + 0.1 × 함께 뗀 지체상금 (D-110) */
+export function bankAmountOf(db: Pick<DemoDB, "receivableAdjustments">, p: { id: string; amount: number }): { bank: number; penalty: number } {
+  const penalty = (db.receivableAdjustments ?? []).filter((a) => a.paymentId === p.id && !a.voidedAt && a.kind === "deduction" && a.deductionType === "delay_penalty").reduce((a, x) => a + x.amount, 0);
+  return { bank: p.amount + Math.round((p.amount + penalty) / 10), penalty };
 }

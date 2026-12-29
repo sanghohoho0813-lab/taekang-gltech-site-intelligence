@@ -11,7 +11,7 @@ import { currentClose, changesAfterClose } from "./closeRecord";
 import { siteFinancials } from "./calc";
 import { CATEGORY_LABEL, CO_STATUS_LABEL } from "./labels";
 import { approvalBasisText, coEvidenceOf } from "./changeOrders";
-import { activeAdjustments, adjustmentLabel, deductedTotal, retentionLeft } from "./receivables";
+import { activeAdjustments, adjustmentLabel, bankAmountOf, deductedTotal, retentionLeft } from "./receivables";
 import { fmtDateTime, todayIso } from "./format";
 import type { SheetSpec } from "./xlsx";
 
@@ -117,9 +117,9 @@ export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opt
   };
   // 연결 기성: 입금에 적힌 회차, 없으면 함께 넣은 유보금·공제에 적은 회차 (D-89 사용성 점검: 화면에서 넣은 입금은 늘 비어 있었음)
   const linkedBill = (payId: string) => (db.receivableAdjustments ?? []).find((a) => a.paymentId === payId && !a.voidedAt && a.billingId)?.billingId;
-  const payRows = pays.map((x) => [x.receivedDate, siteName(x.siteId), roundOf(x.billingId ?? linkedBill(x.id)), n(x.amount), n(x.amount + vat(x.amount)), clientOf(x.siteId), x.createdAt ? isoMinute(x.createdAt) : "", userName(x.createdBy), lateMark(x.createdAt)]);
+  const payRows = pays.map((x) => [x.receivedDate, siteName(x.siteId), roundOf(x.billingId ?? linkedBill(x.id)), n(x.amount), n(bankAmountOf(db, x).bank), clientOf(x.siteId), x.createdAt ? isoMinute(x.createdAt) : "", userName(x.createdBy), lateMark(x.createdAt)]);
   const paySum = pays.reduce((a, x) => a + x.amount, 0);
-  const payment: string[][] = [["입금일", "현장", "연결 기성", "입금액(부가세 제외 환산)", "부가세 포함 환산(×1.1·계산)", "발주처", "넣은 시각", "넣은 사람", "비고"], ...payRows, ["합계", "", "", n(paySum), n(pays.reduce((a, x) => a + x.amount + vat(x.amount), 0)), "", "", "", ""]];
+  const payment: string[][] = [["입금일", "현장", "연결 기성", "입금액(부가세 제외 환산)", "통장 금액 환산(부가세 포함·계산)", "발주처", "넣은 시각", "넣은 사람", "비고"], ...payRows, ["합계", "", "", n(paySum), n(pays.reduce((a, x) => a + bankAmountOf(db, x).bank, 0)), "", "", "", ""]];
 
   // ── 월말 미수 (월말까지 확정 기성 누계 − 월말까지 입금 누계 − 월말까지 발주처 공제 · D-89) ──
   //    열 순서는 그대로(파일 다시 읽기 대조가 4번째 열을 본다) — 공제·유보금은 뒤에 붙인다
@@ -332,9 +332,10 @@ export function monthWorkbook(db: DemoDB, month: string, today = todayIso(), opt
     ["숫자 대조", ok ? `이 파일의 합계 ${checks.length}개를 프로그램이 ‘월 마감’ 화면 숫자와 맞춰 봤습니다 — 모두 같음. (통장·홈택스·세금계산서와 맞춘 것은 아닙니다)` : `화면과 다른 숫자 ${checks.filter((c) => !c.ok).length}개 — 이 파일을 쓰지 말고 회사에 알려 주세요: ${checks.filter((c) => !c.ok).map((c) => c.label).join(", ")}`],
     ...(r.late.n ? [["달이 끝난 뒤 들어온 원가", `이 달 날짜 원가 ${r.late.n}건 ${won(r.late.amount)}원 — 마감 뒤 들어와 인쇄해 둔 마감본과 다를 수 있음`]] : []),
     ...(r.lateMoney.n ? [["달이 끝난 뒤 넣은 기성·입금", `${r.lateMoney.n}건 (기성 ${won(r.lateMoney.billed)}원 · 입금 ${won(r.lateMoney.received)}원)`]] : []),
+    ...(r.quietAr.n ? [["다른 현장의 미수", `이 달에 움직임이 없던 현장 ${r.quietAr.n}곳의 미수 ${won(r.quietAr.amount)}원은 이 파일에 없습니다 (준공 뒤 못 받은 돈·유보금).`]] : []),
     ...(voidRows.length ? [["취소한 기록", `${voidRows.length}건 — ‘취소한 기록’ 시트. 이미 장부에 넣은 것이면 빼 주세요.`]] : []),
     ["", ""],
-    ["금액 기준", "모든 금액은 공급가액(부가세 별도)입니다. 입금은 받은 돈을 부가세 제외로 환산해 넣은 금액이라 통장 입금액은 대개 ‘부가세 포함 환산’ 칸(×1.1)과 비슷합니다. 부가세 칸은 10%로 계산한 참고값입니다 — 세금계산서·통장 금액과 맞춰 보세요."],
+    ["금액 기준", "모든 금액은 공급가액(부가세 별도)입니다. 입금은 받은 돈을 부가세 제외로 환산해 넣은 금액이라 통장 입금액은 대개 ‘통장 금액 환산’ 칸(×1.1 · 지체상금을 뗀 입금은 그만큼 더함)과 비슷합니다. 부가세 칸은 10%로 계산한 참고값입니다 — 세금계산서·통장 금액과 맞춰 보세요."],
     ["날짜 기준", "기성은 확정 기성의 청구일 · 입금은 입금일 · 원가는 발생일 기준이고, 원가 합계는 공무 확인이 끝난 ‘확정’만 셉니다(대기·반려·취소 줄은 원가 시트 아래에 따로)."],
     ["", `미수 = ${asOf}까지 확정 기성 누계 − ${asOf}까지 입금 누계 − ${asOf}까지 발주처 공제(지체상금·상계 등 받지 못하는 돈). 미수 중 유보금은 나중에 받을 돈입니다. 계약·변경공사·예상이익은 ${asOf} 기준(지금 숫자는 ‘참고’ 칸). 변경공사는 승인 전에는 계약·이익에 들어가지 않습니다.`],
     ["유보금·공제", `유보금은 미수 안에 남은 돈(‘남은 유보금’ 시트에 뗀 회차·받을 예정일 — 장단기 구분용). 공제 중 지체상금은 실제로 뗀 금액 그대로(부가세가 붙지 않는 돈으로 보고 넣음), 상계·그 밖의 공제는 부가세를 뺀 금액입니다 — 세금계산서 처리는 세무사 판단에 따라 주세요. 미수는 뗀 날 기준, 공제가 예상이익을 줄인 것(‘이익을 바꾼 일’)은 등록한 날 기준이라 지난달 날짜 공제의 이익 변화는 등록한 달 파일에 나옵니다.`],
