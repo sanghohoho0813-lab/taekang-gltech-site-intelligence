@@ -187,7 +187,7 @@ export interface LedgerFile {
 }
 
 /** 화면과 같은 내용을 엑셀로 — 적힌 칸을 다시 더해 남은 금액과 맞는지 확인한다 */
-export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date()): LedgerFile {
+export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date(), to = l.docName): LedgerFile {
   const head = ["날짜", "현장", "구분", "내용", "기성(공급가액)", "입금(공급가액)", "공제", "남은 금액(공급가액)", "부가세 포함 금액(계산)"];
   const rows: string[][] = [
     head,
@@ -199,7 +199,7 @@ export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date()): L
   const summary: string[][] = [
     ["거래처 내역서", ""],
     ["보내는 곳", db.company.name],
-    ["받는 곳", l.docName],
+    ["받는 곳", to],
     ["기간", `${l.from} ~ ${l.to}`],
     ["작성일", todayIso(now)],
     ["", ""],

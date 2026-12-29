@@ -8,7 +8,7 @@
  */
 import { useState } from "react";
 import Link from "next/link";
-import { BadgeCheck, Ban, ChevronDown, CircleSlash, FilePlus2, MessageSquarePlus, RotateCcw, Send, Undo2 } from "lucide-react";
+import { FileText, BadgeCheck, Ban, ChevronDown, CircleSlash, FilePlus2, MessageSquarePlus, RotateCcw, Send, Undo2 } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls, useOlder } from "@/components/ui/primitives";
 import { FitNumber } from "@/components/domain/Widgets";
@@ -343,6 +343,11 @@ function CoItem({ className, db, r, today, onStatus, onLog, onReclaim, onNoRecla
                 <ChevronDown size={14} className={cx("transition-transform", open && "rotate-180")} aria-hidden />
                 기록 {c.log!.length}건
               </button>
+            )}
+            {c.status !== "rejected" && (
+              <Link href={`/finance/change?id=${encodeURIComponent(c.id)}`} className="press inline-flex min-h-8 items-center gap-1 rounded-lg border border-line px-2 py-0.5 text-[0.78rem] font-semibold text-theme-ink hover:bg-surface-2" data-testid="co-doc">
+                <FileText size={13} aria-hidden /> {c.status === "approved" ? "확인서 뽑기" : "요청서 뽑기"}
+              </Link>
             )}
             <EvidenceRow db={db} c={c} paper={r.paper} onAdd={onEvidence} onPaperKept={onPaperKept} />
           </div>

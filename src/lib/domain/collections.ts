@@ -110,6 +110,18 @@ export function collectSummary(rows: CollectRow[], today: string): CollectSummar
   return s;
 }
 
+/** 다음 달부터 받기로 한 돈을 달마다 — 날짜는 사람이 적은 것이고 앱이 어림한 것이 아니다 */
+export function laterByMonth(rows: CollectRow[], today: string): { month: string; amount: number; n: number }[] {
+  const map = new Map<string, { month: string; amount: number; n: number }>();
+  for (const r of rows) {
+    const month = r.dueDate?.slice(0, 7);
+    if (!month || month <= today.slice(0, 7)) continue;
+    const m = map.get(month) ?? { month, amount: 0, n: 0 };
+    map.set(month, { month, amount: m.amount + r.unpaid, n: m.n + 1 });
+  }
+  return [...map.values()].sort((a, b) => a.month.localeCompare(b.month));
+}
+
 /** 처리 대기 — 받기로 한 날이 오늘이거나 지났는데 아직 다 들어오지 않은 기성 */
 export function collectDue(db: DemoDB, today: string): CollectRow[] {
   return collectRows(db, today).filter((r) => (r.state === "late" || r.state === "today") && r.unpaid >= COLLECT_MIN);
@@ -122,9 +134,17 @@ export const clientKey = (site: Pick<Site, "clientName">): string => (site.clien
  * 거래처에 나가는 문서에 적을 이름 — 현장에 적은 ‘○○건설(주) · 원청’의 뒤쪽 구분은 우리끼리 쓰는 말이라 뺀다.
  * 가운뎃점·빗금·줄표 뒤가 정해진 구분 말로 시작할 때만 뺀다 (회사 이름 안의 가운뎃점은 그대로).
  */
-export const clientDocName = (name: string): string => name.replace(/\s*[·•ㆍ/|–—-]\s*(원청|원도급|직발주|직접 ?발주|발주처|발주자|건축주|시행사|시공사|하도급|재하도급|공공공사|민간공사|관급)(?=$|[\s(（·,/]).*$/, "").trim() || name.trim();
+const TAG = "(?:원청|원도급|직발주|직접 ?발주|발주처|발주자|건축주|시행사|시공사|하도급|재하도급|공공공사|민간공사|관급)";
+// 뒤돌아보기(?<=)는 쓰지 않는다 — 오래된 아이폰(16.4 전)은 그 문법이 있는 파일을 아예 읽지 못한다
+const TAG_RULES: [RegExp, string][] = [
+  [new RegExp(`\\s*[·•ㆍ,，/|–—-]\\s*${TAG}(?=$|[\\s(（·,/]).*$`), ""], // ○○건설(주) · 원청 / , 원청
+  [new RegExp(`\\s*[(（[]\\s*${TAG}[^)）\\]]*[)）\\]]\\s*$`), ""], // ○○건설(주) (원청)
+  [new RegExp(`([)）㈜])\\s+${TAG}$`), "$1"], // ○○건설(주) 원청
+  [new RegExp(`^\\s*(?:[(（[]\\s*${TAG}\\s*[)）\\]]|${TAG}\\s*[:：])\\s*`), ""], // [원청] ○○건설(주)
+];
+export const clientDocName = (name: string): string => TAG_RULES.reduce((v, [re, to]) => v.replace(re, to).trim() || v, name.trim());
 
-const COMPANY = /\((주|유|합|재|사)\)|㈜|주식회사|유한회사|합자회사|합명회사|조합|재단|법인|공사$|공단$|(시|군|구|도|교육)청$|건설$|산업$|개발$|종합|엔지니어링$/;
+const COMPANY = /\((주|유|합|재|사|株)\)|㈜|주식회사|유한회사|합자회사|합명회사|조합|재단|법인|공사$|공단$|(시|군|구|도|교육)청$|(특별|광역|특별자치)시$|특별자치도$|건설$|산업$|개발$|전자$|물산$|은행$|신탁$|그룹$|종합|엔지니어링$|학교$|병원$|교회$|협회$|센터$|본부$|대표회의$|관리단$|관리사무소$|^[A-Z][A-Z0-9&. ]+$/;
 /** 받는 곳 — 회사·기관은 ‘귀중’, 사람은 ‘귀하’ */
 export const clientAddress = (name: string): string => `${clientDocName(name)} ${COMPANY.test(clientDocName(name).normalize("NFKC").replace(/\s+/g, " ")) ? "귀중" : "귀하"}`;
 

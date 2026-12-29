@@ -114,7 +114,8 @@ test("유보금: 받을 날을 정하고 미룰 수 있다 · 기성을 취소�
   await page.getByTestId("withheld-add").click();
   const m = page.getByTestId("withheld-modal");
   await m.getByTestId("withheld-site").selectOption("site-c");
-  await m.getByTestId("pay-withheld-kind-retention").check({ force: true });
+  // 숨은 단추를 강제로 누르면 창이 올라오는 도중에 ‘화면 밖’으로 실패할 수 있다 — 사람처럼 글자를 누른다
+  await m.locator("label").filter({ has: page.getByTestId("pay-withheld-kind-retention") }).click();
   await m.getByTestId("pay-withheld-amount").fill("10000000");
   await m.getByTestId("withheld-confirm").click();
   await expect(m).toHaveCount(0);

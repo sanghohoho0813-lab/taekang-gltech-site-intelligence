@@ -39,7 +39,7 @@ describe("기성 청구서", () => {
     const i = billInvoice(db, "b2")!;
     expect(i).toMatchObject({ contract: 1000 * M, change: 50 * M, adjusted: 1050 * M, before: 300 * M, now: 210 * M, total: 510 * M, left: 540 * M });
     expect(i.pct).toEqual({ before: 28.6, now: 20, total: 48.6 });
-    expect(i.check).toEqual({ over: 0, waiting: { n: 1, amount: 7 * M }, later: { n: 1, amount: 20 * M } });
+    expect(i.check).toEqual({ over: 0, waiting: { n: 1, amount: 7 * M }, later: { n: 1, amount: 20 * M }, verbal: { n: 0, amount: 0 } });
     // 앱에 늦게 적은 승인은 골라 넣을 수 있다 · 승인 전·반려는 넣을 수 없다
     expect(billInvoice(db, "b2", { withLater: true })).toMatchObject({ change: 70 * M, adjusted: 1070 * M, left: 560 * M });
     expect(invoiceTitle("2")).toBe("제2차 기성 청구서");
@@ -85,6 +85,20 @@ describe("기성 청구서", () => {
     const text = JSON.stringify([rows, i]).replace(/"collect":\[.*?\]/, "");
     expect(JSON.stringify(rows)).not.toContain("비밀");
     expect(text).not.toContain(String(siteFinancials(db, "site-a").expectedProfit));
+  });
+
+  it("감액의 부가세는 같은 금액의 증액과 같다 · 차수는 ‘3차’로 적어도 제3차 · 말로만 승인받은 변경공사를 알린다 (독립 점검)", () => {
+    for (const v of [15, 5, 15_000_005, 14_545_455]) expect(invoiceVat(-v, "taxed")).toBe(-invoiceVat(v, "taxed"));
+    expect(Object.is(invoiceVat(0, "taxed"), 0)).toBe(true);
+    for (const r of ["3차", "제3", "제3차", "3회", "３", " 3 "]) expect(invoiceTitle(r)).toBe("제3차 기성 청구서");
+    expect(invoiceTitle("차")).toBe("기성 청구서");
+    const db = createSeed(new Date("2026-12-10T03:00:00Z"));
+    const bill = db.billings.find((b) => b.siteId === "site-a" && b.status === "confirmed")!;
+    const co: ChangeOrder = { ...db.changeOrders[0], id: "v", siteId: "site-a", status: "approved", amount: 7_000_000, decidedAt: "2020-01-01T03:00:00Z", approvalBasis: "verbal" };
+    db.changeOrders = [co, { ...co, id: "c", approvalBasis: "contract" }];
+    expect(billInvoice(db, bill.id)!.check.verbal).toEqual({ n: 1, amount: 7_000_000 });
+    db.changeOrders[0].paperKept = { at: "2026-12-01T00:00:00Z", by: "u-ceo", note: "캐비닛" };
+    expect(billInvoice(db, bill.id)!.check.verbal.n).toBe(0);
   });
 
   it("무작위 운영 자료 — 마지막 청구서의 누계 = 현장 기성, 한 장의 누계가 다음 장의 전회가 된다", () => {

@@ -12,11 +12,12 @@ import { useMe } from "@/lib/data/hooks";
 import { XLSX_MIME, downloadBytes } from "@/lib/browser/download";
 import { useDocTitle } from "@/lib/browser/docTitle";
 import { CENTS, centsNote, clientLedger, ledgerClients, ledgerTitle, ledgerWorkbook, type ClientLedger, type LedgerLine } from "@/lib/domain/clientLedger";
-import { clientAddress, similarClients } from "@/lib/domain/collections";
+import { similarClients } from "@/lib/domain/collections";
 import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
 import { writeXlsx } from "@/lib/domain/xlsx";
 import { IS_LIVE } from "@/lib/mode";
 import { FitNumber } from "@/components/domain/Widgets";
+import { PhoneNote, useRecipient } from "@/components/docs/Recipient";
 import { LogoMark } from "@/components/shell/Logo";
 import { useToast } from "@/components/ui/Toast";
 import { Button, DemoBadge, EmptyState, PageSkeleton, cx, inputCls } from "@/components/ui/primitives";
@@ -51,6 +52,7 @@ function Statement() {
   const fromQ = okDay(params.get("from"));
   const from = fromQ && fromQ <= to ? fromQ : first;
   const l = useMemo(() => (db && client ? clientLedger(db, client.key, from, to) : null), [db, client, from, to]);
+  const rcpt = useRecipient(client?.key ?? "");
   useDocTitle(l && (role === "ceo" || role === "manager") ? ledgerTitle(l) : null);
   if (!db) return <PageSkeleton />;
   if (role !== "ceo" && role !== "manager")
@@ -83,7 +85,7 @@ function Statement() {
     [`${year - 1}년`, `${year - 1}-01-01`, `${year - 1}-12-31`],
   ];
   const excel = () => {
-    const f = ledgerWorkbook(db, l);
+    const f = ledgerWorkbook(db, l, new Date(), rcpt.to);
     if (!f.ok) return toast.push({ tone: "err", title: "엑셀 숫자가 화면과 다릅니다 — 보내지 말고 개발 담당에게 알려 주세요" });
     downloadBytes(f.filename, writeXlsx(f.sheets), XLSX_MIME);
     toast.push({ tone: "ok", title: "거래처 내역서 엑셀을 내려받았습니다", desc: `${l.closing < 0 && !l.settled ? `기성보다 더 받은 금액 ${won(-l.closing)}` : `남은 금액 ${won(l.settled ? 0 : l.closing)}`} — 화면과 같음` });
@@ -134,6 +136,7 @@ function Statement() {
               <input type="date" className={cx(inputCls, "mt-1")} value={to} max={today} onChange={(e) => e.target.value && go({ to: e.target.value })} data-testid="statement-to" />
             </label>
           </div>
+          <div className="mt-3">{rcpt.field}</div>
           <div className="mt-3 flex flex-wrap items-center gap-2">
             {presets.map(([label, f, t]) => {
               const on = to === t && (f ? from === f : !fromQ);
@@ -157,16 +160,16 @@ function Statement() {
           )}
           <p className="mt-3 text-[0.78rem] text-ink-3">
             거래처에 보내는 문서입니다. 연락 기록·메모·이익은 넣지 않습니다. 보내기 전에 기성·입금이 빠짐없이 들어갔는지 확인하세요.
-            {db.settings?.publicPhone ? <> 전화번호 <b className="num text-ink-2">{db.settings.publicPhone}</b>이 문서에 나갑니다 — 다르면 <Link href="/settings" className="font-semibold underline underline-offset-2">설정</Link>에서 고치세요.</> : null}
+            <PhoneNote phone={db.settings?.publicPhone} />
           </p>
         </div>
-        <LedgerDoc l={l} company={db.company.name} phone={db.settings?.publicPhone} today={today} sign={sign} />
+        <LedgerDoc l={l} to={rcpt.to} company={db.company.name} phone={db.settings?.publicPhone} today={today} sign={sign} />
       </div>
     </div>
   );
 }
 
-function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; company: string; phone?: string; today: string; sign: boolean }) {
+function LedgerDoc({ l, to, company, phone, today, sign }: { l: ClientLedger; to: string; company: string; phone?: string; today: string; sign: boolean }) {
   const over = l.closing < 0 && !l.settled;
   const left = l.settled ? 0 : Math.abs(l.closing);
   const leftSub = [
@@ -185,7 +188,7 @@ function LedgerDoc({ l, company, phone, today, sign }: { l: ClientLedger; compan
           </div>
         </div>
         <div className="w-full min-w-0 text-[0.85rem] sm:w-auto sm:max-w-[60%] sm:text-right print:w-auto print:max-w-[60%] print:text-right">
-          <p className="font-bold [overflow-wrap:anywhere]" data-testid="statement-to-name">{clientAddress(l.client)}</p>
+          <p className="font-bold [overflow-wrap:anywhere]" data-testid="statement-to-name">{to}</p>
           {l.sites.length === 1 && <p className="text-ink-2 [overflow-wrap:anywhere]" data-testid="statement-site">현장: {l.sites[0].name}</p>}
           <p className="num text-ink-2">
             {fmtDate(l.from)} ~ {fmtDate(l.to)}

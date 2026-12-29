@@ -10,6 +10,7 @@
  * - 부가세는 고른 대로 계산한 값이다 (면세 공사가 있어 앱이 정하지 않는다). 세금계산서를 대신하지 않는다.
  */
 import type { DemoDB, ProgressBilling, Site } from "./types";
+import { coEvidenceOf, coPaperState } from "./changeOrders";
 import { clientDocName, clientKey } from "./collections";
 import { todayIso } from "./format";
 import type { SheetSpec } from "./xlsx";
@@ -39,6 +40,8 @@ export interface BillInvoice {
     waiting: { n: number; amount: number };
     /** 청구일 뒤에 승인된 변경공사 (따로 고르지 않으면 이 청구서의 계약금액에는 없음) */
     later: { n: number; amount: number };
+    /** 계약금액에 들어 있는데 말로만 승인받은 변경공사 (서면 없음) */
+    verbal: { n: number; amount: number };
   };
 }
 
@@ -65,7 +68,9 @@ export function billInvoice(db: DemoDB, billingId: string, o: { withLater?: bool
   const later = approved.filter((c) => !inTime.includes(c));
   const waiting = cos.filter((c) => c.status === "review" || c.status === "submitted");
   const amountOf = (xs: typeof cos) => xs.reduce((s, c) => s + (c.approvedAmount ?? c.amount), 0);
-  const change = amountOf(o.withLater ? approved : inTime);
+  const used = o.withLater ? approved : inTime;
+  const verbal = used.filter((c) => coPaperState(c, coEvidenceOf(db, c.id)) === "verbal");
+  const change = amountOf(used);
   const adjusted = contract + change;
   const order = billingsInOrder(db, site.id);
   const before = order.slice(0, order.findIndex((b) => b.id === billing.id)).reduce((s, b) => s + b.amount, 0);
@@ -88,12 +93,14 @@ export function billInvoice(db: DemoDB, billingId: string, o: { withLater?: bool
       over: contract > 0 ? Math.max(0, total - adjusted) : 0,
       waiting: { n: waiting.length, amount: waiting.reduce((s, c) => s + c.amount, 0) },
       later: { n: later.length, amount: amountOf(later) },
+      verbal: { n: verbal.length, amount: amountOf(verbal) },
     },
   };
 }
 
 export type VatMode = "taxed" | "exempt";
-export const invoiceVat = (amount: number, mode: VatMode): number => (mode === "taxed" ? Math.round(amount / 10) : 0);
+/** 감액도 같은 금액이면 같은 부가세가 되게 부호를 떼고 반올림한다 */
+export const invoiceVat = (amount: number, mode: VatMode): number => (mode === "taxed" ? Math.sign(amount) * Math.round(Math.abs(amount) / 10) || 0 : 0);
 
 /** 금액을 한글로 — 170,500,000 → 일억칠천오십만. 고쳐 쓰지 못하게 ‘일’도 모두 적는다 (공문서 금액 적는 방식) */
 export function koreanAmount(value: number): string {
@@ -117,20 +124,22 @@ export function koreanAmount(value: number): string {
 }
 
 const safeName = (s: string) => s.replace(/[\\/:*?"<>|\s]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40) || "현장";
+/** ‘3차’ ‘제3회’로 적어도 3 */
+const roundNo = (round: string): string => round.normalize("NFKC").replace(/[제차회\s]/g, "");
 /** 차수를 비우면 차수 없이 */
-export const invoiceTitle = (round: string): string => (round.trim() ? `제${round.trim()}차 기성 청구서` : "기성 청구서");
-export const invoiceFileTitle = (i: Pick<BillInvoice, "site" | "billing">, round: string): string => `기성청구서_${safeName(i.site.name)}_${round.trim() ? `${safeName(round)}차_` : ""}${i.billing.billedDate}`;
+export const invoiceTitle = (round: string): string => (roundNo(round) ? `제${roundNo(round)}차 기성 청구서` : "기성 청구서");
+export const invoiceFileTitle = (i: Pick<BillInvoice, "site" | "billing">, round: string): string => `기성청구서_${safeName(i.site.name)}_${roundNo(round) ? `${safeName(roundNo(round))}차_` : ""}${i.billing.billedDate}`;
 
 const n = (v: number) => String(Math.round(v));
 
 /** 엑셀 — 화면과 같은 값. 발주처 양식에 옮겨 적기 쉽게 숫자 칸으로 */
-export function invoiceWorkbook(db: DemoDB, i: BillInvoice, o: { mode: VatMode; round: string; bank?: string }): { filename: string; sheets: SheetSpec[] } {
+export function invoiceWorkbook(db: DemoDB, i: BillInvoice, o: { mode: VatMode; round: string; bank?: string; to?: string }): { filename: string; sheets: SheetSpec[] } {
   const { mode, round, bank = "" } = o;
   const vat = invoiceVat(i.now, mode);
   const pct = (v?: number) => (v === undefined ? "" : `${v}%`);
   const rows: string[][] = [
     [invoiceTitle(round), "", ""],
-    ["받는 곳", clientDocName(i.client), ""],
+    ["받는 곳", o.to ?? clientDocName(i.client), ""],
     ["보내는 곳", db.company.name, ""],
     ["공사명", i.site.name, ""],
     ["청구일", i.billing.billedDate, ""],

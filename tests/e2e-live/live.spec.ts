@@ -461,6 +461,15 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const coId = await page.evaluate(async () => ((await (await fetch("/api/state")).json()).db.changeOrders as { id: string; title: string }[]).find((c) => c.title === "1층 출입구 자동문 추가")!.id);
     const fake = await page.request.post("/api/commands", { data: { name: "addChangeOrderEvidence", args: { coId, docType: "letter", dataUrl: `data:application/pdf;base64,${Buffer.from("<html>x</html>").toString("base64")}` } } });
     expect(fake.status()).toBe(400);
+    // 승인된 건의 확인서 (D-115) — 서버에 저장된 값 그대로 · 서면이 이미 있다고 알림 · 현장소장은 화면을 열 수 없다
+    await page.goto(`/finance/change?id=${coId}`);
+    await expect(page.getByTestId("change-title")).toHaveText("변경공사 확인서");
+    await expect(page.getByTestId("change-pay")).toContainText("(₩22,000,000)");
+    await expect(page.getByTestId("change-paper")).not.toContainText("DEMO");
+    await expect(page.getByTestId("change-check")).toContainText("서면 증빙이 이미 있습니다");
+    await field.goto(`/finance/change?id=${coId}`);
+    await expect(field.locator("body")).not.toContainText("22,000,000");
+    await expect(field.getByTestId("change-paper")).toHaveCount(0);
   });
 
   test("현장 QR: 본사 단말기 등록 → 로그인 없는 태블릿 연결 → 현장소장 QR 확인 → 해제", async ({ browser }) => {

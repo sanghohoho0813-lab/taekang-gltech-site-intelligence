@@ -5,7 +5,7 @@
  * 받기로 한 날과 연락 기록은 사람이 적는다. 앱이 입금 날짜를 예측하지 않는다.
  */
 import Link from "next/link";
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
 import { CalendarClock, Copy, FileText, MessageSquarePlus } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, cx, inputCls, useOlder } from "@/components/ui/primitives";
@@ -15,7 +15,7 @@ import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
 import { run } from "@/lib/data/store";
-import { COLLECT_MIN, COLLECT_NOTE_LEN, clientKey, collectMessage, collectRows, collectSummary, messageFacts, payHabits, undatedRetention, type CollectRow, type PayHabit } from "@/lib/domain/collections";
+import { COLLECT_MIN, COLLECT_NOTE_LEN, clientKey, collectMessage, collectRows, collectSummary, laterByMonth, messageFacts, payHabits, undatedRetention, type CollectRow, type PayHabit } from "@/lib/domain/collections";
 import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import type { DemoDB, ProgressBilling, ReceivableAdjustment, Site } from "@/lib/domain/types";
@@ -40,6 +40,7 @@ export function CollectBoard({ db }: { db: DemoDB }) {
   const habits = useMemo(() => payHabits(db), [db]);
   const [open, setOpen] = useState<string | null>(null);
   const s = collectSummary(rows, today);
+  const months = laterByMonth(rows, today);
   const undated = undatedRetention(db);
   // 약속일이 됐거나 지난 돈은 접지 않는다
   const older = useOlder(rows, { keep: (r) => r.state === "late" || r.state === "today", testId: "collect-older" });
@@ -59,7 +60,7 @@ export function CollectBoard({ db }: { db: DemoDB }) {
       <div className="grid grid-cols-2 gap-2.5 px-5 pb-3 @min-[900px]:grid-cols-4" data-testid="collect-summary">
         <Tile label="약속일 지난 돈" n={s.late.n} amount={s.late.amount} tone={s.late.n ? "err" : undefined} testId="collect-late" />
         <Tile label="이달 안에 받기로 한 돈" n={s.thisMonth.n} amount={s.thisMonth.amount} testId="collect-month" />
-        <Tile label="다음 달부터" n={s.later.n} amount={s.later.amount} testId="collect-later" />
+        <Tile label="다음 달부터" n={s.later.n} amount={s.later.amount} testId="collect-later" sub={months.length > 1 ? months.map((m) => <span key={m.month} className="num mr-1.5 inline-block">{monthName(m.month, today)} <b className="text-ink-2">{fmtMan(m.amount)}</b></span>) : months.length === 1 ? `${s.later.n}건 · ${monthName(months[0].month, today)}` : undefined} />
         <Tile label="날짜를 안 정한 돈" n={s.none.n} amount={s.none.amount} tone={s.none.n ? "warn" : undefined} testId="collect-none" />
       </div>
       <ul className="divide-y divide-line border-t border-line">
@@ -104,14 +105,20 @@ export function CollectBoard({ db }: { db: DemoDB }) {
   );
 }
 
-function Tile({ label, n, amount, tone, testId }: { label: string; n: number; amount: number; tone?: "warn" | "err"; testId: string }) {
+/** ‘1월’ — 열두 달 넘게 남으면 ‘28년 1월’ */
+const monthName = (month: string, today: string) => {
+  const gap = (Number(month.slice(0, 4)) - Number(today.slice(0, 4))) * 12 + Number(month.slice(5)) - Number(today.slice(5, 7));
+  return `${gap >= 12 ? `${month.slice(2, 4)}년 ` : ""}${Number(month.slice(5))}월`;
+};
+
+function Tile({ label, n, amount, tone, testId, sub }: { label: string; n: number; amount: number; tone?: "warn" | "err"; testId: string; sub?: ReactNode }) {
   return (
     <div className={cx("min-w-0 rounded-xl border px-3.5 py-3", tone === "err" ? "border-err/30 bg-err-bg" : tone === "warn" ? "border-warn/40 bg-warn-bg" : "border-line")} data-testid={testId}>
       <p className="text-[0.76rem] font-semibold leading-snug text-ink-3">{label}</p>
       <p className="num mt-0.5 font-extrabold">
         <FitNumber rem={1.1}>{n ? fmtMan(amount) : "없음"}</FitNumber>
       </p>
-      {n > 0 && <p className="text-[0.74rem] text-ink-3">{n}건</p>}
+      {n > 0 && <p className="text-[0.74rem] text-ink-3">{sub ?? `${n}건`}</p>}
     </div>
   );
 }

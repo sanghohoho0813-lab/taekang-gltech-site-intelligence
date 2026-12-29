@@ -75,7 +75,7 @@ export function EvidenceRow({ db, c, paper, onAdd, onPaperKept }: { db: DemoDB; 
       )}
       {(paper === "verbal" || paper === "missing") && (
         <span className="flex basis-full flex-wrap items-center gap-x-2 text-[0.8rem] font-semibold text-warn" data-testid="co-paper" data-paper={paper}>
-          {paper === "verbal" ? "구두 승인 — 서면(변경계약서·공문)을 받으면 ‘증빙 첨부’로 사진이나 PDF를 올려 두세요." : `${CO_PAPER_LABEL.missing} — 분쟁·정산 때 근거가 됩니다. 날인본·공문을 ‘증빙 첨부’로 올려 두세요.`}
+          {paper === "verbal" ? "구두 승인 — ‘확인서 뽑기’로 발주처 서명을 받아 ‘증빙 첨부’로 사진이나 PDF를 올려 두세요." : `${CO_PAPER_LABEL.missing} — 분쟁·정산 때 근거가 됩니다. 날인본·공문을 ‘증빙 첨부’로 올려 두세요.`}
           <button type="button" className="press rounded-md px-1 font-semibold text-ink-2 underline underline-offset-2 hover:bg-surface-2" onClick={onPaperKept} data-testid="co-paper-kept">
             종이로 보관 중
           </button>

@@ -5,7 +5,7 @@ import { COMMANDS } from "@/lib/data/registry";
 import { hqBrief } from "@/lib/domain/brief";
 import { siteFinancials } from "@/lib/domain/calc";
 import { changesAfterClose } from "@/lib/domain/closeRecord";
-import { COLLECT_MIN, COLLECT_NOTES_MAX, collectDue, collectDueError, collectRows, collectSummary, payHabits, undatedRetention } from "@/lib/domain/collections";
+import { COLLECT_MIN, COLLECT_NOTES_MAX, collectDue, collectDueError, collectRows, collectSummary, laterByMonth, payHabits, undatedRetention } from "@/lib/domain/collections";
 import { pendingItems } from "@/lib/domain/pending";
 import { receivableAging } from "@/lib/domain/risk";
 import { simulate } from "./moneySim";
@@ -82,6 +82,13 @@ describe("목록과 합계", () => {
     expect(rows.map((r) => [r.id, r.state, r.dueIn])).toEqual([["b5", "late", -1], ["b4", "today", 0], ["b3", "soon", 7], ["b2", "later", 36], ["b1", "none", undefined]]);
     const one = { n: 1, amount: 100 * M };
     expect(collectSummary(rows, TODAY)).toEqual({ total: 500 * M, late: one, thisMonth: { n: 2, amount: 200 * M }, later: one, none: one });
+    // 다음 달부터는 달마다 — 합은 ‘다음 달부터’와 같고, 지났거나 이달·날짜 없는 돈은 넣지 않는다
+    expect(laterByMonth(rows, TODAY)).toEqual([{ month: "2027-01", ...one }]);
+    db = note(db, { billingId: "b3", dueDate: "2027-01-03" });
+    db = note(db, { billingId: "b1", dueDate: "2027-03-31" });
+    const later = collectRows(db, TODAY);
+    expect(laterByMonth(later, TODAY)).toEqual([{ month: "2027-01", n: 2, amount: 200 * M }, { month: "2027-03", ...one }]);
+    expect(laterByMonth(later, TODAY).reduce((a, m) => a + m.amount, 0)).toBe(collectSummary(later, TODAY).later.amount);
   });
 
   it("다 들어오면 목록과 처리 대기에서 저절로 사라지고, 입금을 취소하면 돌아온다", () => {
