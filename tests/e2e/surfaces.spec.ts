@@ -749,3 +749,22 @@ test("대표 보고서 달별 보기 (D-83): 누계 ↔ 지난달 · 마감 상�
   await expect(page).toHaveURL(new RegExp(`/report\\?month=${prev}$`));
   await expect(page.getByTestId("report-month-summary")).toBeVisible();
 });
+
+test("가장 작은 휴대폰(320px)에서 ‘아주 크게’ 글씨로도 화면이 옆으로 밀리지 않는다 (D-129)", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 760 });
+  const noSideScroll = async (path: string) => {
+    await page.goto(path);
+    await expect(page.locator("main").first()).toBeVisible();
+    await page.waitForLoadState("load");
+    await expect(page.locator("html"), path).toHaveAttribute("data-font", "xl");
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth), { message: path }).toBeLessThanOrEqual(1);
+  };
+  await freshStart(page, { role: "field", fontScale: "xl" });
+  await page.goto("/field");
+  // 머리글의 글자 단추가 화면 안에 온전히 들어온다
+  const box = await page.getByTestId("font-toggle").boundingBox();
+  expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+  for (const p of ["/field", "/field/report", "/field/crew"]) await noSideScroll(p);
+  await freshStart(page, { role: "manager", fontScale: "xl" });
+  for (const p of ["/insights", "/daily", "/data", "/quality", "/launch"]) await noSideScroll(p);
+});

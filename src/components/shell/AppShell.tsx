@@ -145,12 +145,12 @@ function FieldMobileHeader() {
         {/* 아주 큰 글씨의 작은 휴대폰에서는 글자 대신 로고만 — ‘T..’로 잘리던 문제 (D-70) */}
         <span className="truncate text-[0.95rem] font-extrabold tracking-[0.06em] text-ink max-[400px]:[html[data-font=xl]_&]:hidden">TAEKANG</span>
       </Link>
-      <DemoBadge compact />
+      <DemoBadge compact className="max-[340px]:[html[data-font=xl]_&]:hidden" />
       <div className="ml-auto flex items-center gap-2">
         <button
           type="button"
           onClick={() => setPrefs({ fontScale: next })}
-          className="press inline-flex h-12 items-center gap-1.5 rounded-xl border-2 border-line-strong bg-surface px-3 font-bold text-ink"
+          className="press inline-flex h-12 items-center gap-1.5 whitespace-nowrap rounded-xl border-2 border-line-strong bg-surface px-3 font-bold text-ink max-[340px]:gap-1 max-[340px]:px-2"
           data-testid="font-toggle"
         >
           <span className="text-[1.35rem] font-extrabold leading-none" aria-hidden>

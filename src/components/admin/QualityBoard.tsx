@@ -209,7 +209,7 @@ function FeedbackRow({ f, name, reviewer }: { f: Feedback; name: string; reviewe
         <label className="sr-only" htmlFor={`fb-reply-${f.id}`}>
           답변
         </label>
-        <input id={`fb-reply-${f.id}`} className={cx(inputCls, "h-9 min-w-56 flex-1 py-1")} value={reply} maxLength={300} onChange={(e) => setReply(e.target.value)} placeholder={status === "hold" ? "보류 이유 (필수)" : "답변 (보낸 사람에게 보임)"} data-testid="fb-reply" />
+        <input id={`fb-reply-${f.id}`} className={cx(inputCls, "h-9 min-w-[min(14rem,100%)] flex-1 py-1")} value={reply} maxLength={300} onChange={(e) => setReply(e.target.value)} placeholder={status === "hold" ? "보류 이유 (필수)" : "답변 (보낸 사람에게 보임)"} data-testid="fb-reply" />
         <Button size="sm" variant="cta" onClick={() => void save()} loading={busy} disabled={!changed} data-testid="fb-save">
           저장
         </Button>

@@ -503,7 +503,7 @@ function BackupCard() {
             <Download size={16} aria-hidden /> 전체 자료 내려받기
           </a>
         ) : (
-          <Button icon={<Download size={16} />} onClick={demoDownload} data-testid="backup-download">
+          <Button className="h-auto! min-h-10 max-w-full whitespace-normal!" icon={<Download size={16} className="shrink-0" />} onClick={demoDownload} data-testid="backup-download">
             전체 자료 내려받기 (JSON)
           </Button>
         )}

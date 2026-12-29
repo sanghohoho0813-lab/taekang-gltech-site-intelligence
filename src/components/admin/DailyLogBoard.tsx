@@ -79,15 +79,15 @@ export function DailyLogBoard() {
             { value: "week", label: "주간 보고", testId: "daily-mode-week" },
           ]}
         />
-        <span className="inline-flex items-center gap-1">
-          <Button size="sm" variant="ghost" aria-label="이전" onClick={() => setDate(shiftDate(date, -step))} data-testid="daily-prev">
+        <span className="inline-flex max-w-full items-center gap-1">
+          <Button size="sm" variant="ghost" className="shrink-0 max-[340px]:px-1.5!" aria-label="이전" onClick={() => setDate(shiftDate(date, -step))} data-testid="daily-prev">
             <ChevronLeft size={18} />
           </Button>
           <label className="sr-only" htmlFor="daily-date">
             날짜
           </label>
-          <input id="daily-date" type="date" className={cx(inputCls, "num h-10 w-auto py-1")} value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} data-testid="daily-date" />
-          <Button size="sm" variant="ghost" aria-label="다음" disabled={shiftDate(date, step) > today && mode === "day"} onClick={() => setDate(shiftDate(date, step) > today ? today : shiftDate(date, step))} data-testid="daily-next">
+          <input id="daily-date" type="date" className={cx(inputCls, "num h-10 w-auto min-w-0 py-1")} value={date} max={today} onChange={(e) => e.target.value && setDate(e.target.value)} data-testid="daily-date" />
+          <Button size="sm" variant="ghost" className="shrink-0 max-[340px]:px-1.5!" aria-label="다음" disabled={shiftDate(date, step) > today && mode === "day"} onClick={() => setDate(shiftDate(date, step) > today ? today : shiftDate(date, step))} data-testid="daily-next">
             <ChevronRight size={18} />
           </Button>
         </span>

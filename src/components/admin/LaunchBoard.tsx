@@ -269,7 +269,7 @@ function ItemRow({ i, compact }: { i: LaunchItem; compact?: boolean }) {
   return (
     <li className={cx("flex flex-wrap items-start gap-x-3 gap-y-1", compact ? "py-1.5" : "px-5 py-3")} data-testid="launch-item" data-key={i.key} data-status={i.status}>
       {STATUS_ICON[i.status]}
-      <span className="min-w-[12rem] flex-1">
+      <span className="min-w-[min(12rem,75%)] flex-1">
         <span className="block text-[0.92rem] font-bold">{i.label}</span>
         <span className="block text-[0.84rem] text-ink-2 [overflow-wrap:anywhere]">{i.text}</span>
       </span>

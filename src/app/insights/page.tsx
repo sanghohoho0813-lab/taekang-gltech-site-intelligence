@@ -156,7 +156,7 @@ function SignalItem({ db, s, onAssign }: { db: DemoDB; s: RiskSignal; onAssign: 
         ) : (
           <span className="flex flex-wrap items-center gap-1.5">
             {actions.map((a) => (
-              <Badge key={a.id} tone={a.status === "done" ? "ok" : "theme"}>
+              <Badge key={a.id} tone={a.status === "done" ? "ok" : "theme"} className="max-w-full whitespace-normal!">
                 {ACTION_STATUS_LABEL[a.status]} · {userLabel(db, a.assigneeUserId)}
               </Badge>
             ))}
