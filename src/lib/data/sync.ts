@@ -8,6 +8,8 @@
 import type { DemoDB } from "@/lib/domain/types";
 
 export const HAVE_HEADER = "x-tk-have";
+/** 화면을 연 사람 — 저장할 때 함께 보낸다 (D-124) */
+export const ME_HEADER = "x-tk-me";
 /** 처음(가진 것 없음)이라는 표시 — 이 머리말이 아예 없으면 예전 방식(전부)으로 답한다 */
 export const HAVE_NONE = "-";
 /** 이보다 길면 보내지 않고 전부 받는다 (요청 머리말 한도 안) */
@@ -65,7 +67,7 @@ export function applySync(base: SyncSnap | null, body: SyncBody): SyncSnap {
     else {
       const lists = field.l.map((p) => take(p) as unknown[]);
       const before = (base?.db as unknown as Record<string, unknown> | undefined)?.[key];
-      const same = !!mine && mine.size === got.size && field.l.length === mine.size && [...mine.keys()].every((h, i) => h === field.l[i][0]);
+      const same = !!mine && mine.size === got.size && field.l.length === mine.size && [...mine.keys()].every((h, i) => h === field.l[i][0]) && Array.isArray(before) && before.length === lists.reduce((n, l) => n + l.length, 0);
       db[key] = same ? before : lists.length === 1 ? lists[0] : lists.flat();
     }
     parts.set(key, got);

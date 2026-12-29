@@ -94,18 +94,18 @@ describe("큰 답은 흘려보낸다 (서버 한도 4.5MB)", () => {
   const req = (h: Record<string, string>) => new NextRequest("https://t.test/api/state", { headers: h });
   it("예전 화면(머리말 없음)에는 전부를 예전 모양 그대로 — 길이를 미리 말하지 않고, 압축은 앞단에 맡긴다", async () => {
     const db = big();
-    const r = stateJson(req({ "accept-encoding": "gzip, br" }), db, { rev: db.rev });
+    const r = stateJson(req({ "accept-encoding": "gzip, br" }), db, { rev: db.rev, who: "w" });
     expect(r.headers.get("content-length")).toBeNull();
     expect(r.headers.get("content-encoding")).toBeNull();
-    expect(await r.json()).toEqual({ rev: db.rev, db: plain(db) });
+    expect(await r.json()).toEqual({ rev: db.rev, who: "w", db: plain(db) });
   });
   it("명령의 답에도 바뀐 묶음만 · 결과가 함께 온다", async () => {
     const db = big();
-    const body = (await stateJson(req({ [HAVE_HEADER]: HAVE_NONE }), db, { rev: 3, result: { ok: "가" } }).json()) as SyncBody & { result: unknown };
+    const body = (await stateJson(req({ [HAVE_HEADER]: HAVE_NONE }), db, { rev: 3, who: "w", result: { ok: "가" } }).json()) as SyncBody & { result: unknown };
     expect(body.result).toEqual({ ok: "가" });
     const snap = applySync(null, body);
     expect(snap.db).toEqual(plain(db));
-    const text = await stateJson(req({ [HAVE_HEADER]: haveOf(snap) }), db, { rev: 3 }).text();
+    const text = await stateJson(req({ [HAVE_HEADER]: haveOf(snap) }), db, { rev: 3, who: "w" }).text();
     expect(text.length).toBeLessThan(5000);
     expect(applySync(snap, JSON.parse(text) as SyncBody).db).toEqual(plain(db));
   });

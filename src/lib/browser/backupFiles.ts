@@ -6,6 +6,7 @@
 import type { DemoDB } from "@/lib/domain/types";
 import { PHOTO_BACKUP_FORMAT, photoFileName, photoIdSuffix, photoMonth, type PhotoManifest } from "@/lib/domain/photoBackup";
 import { readZip, unzipEntry, zipStore, type ZipEntry } from "@/lib/domain/zip";
+import { checkDataBackup, checkPhotoBackup, type BackupCheck } from "@/lib/domain/backupCheck";
 import { todayIso } from "@/lib/domain/format";
 import { EVIDENCE_DOC_LABEL } from "@/lib/domain/changeOrders";
 
@@ -35,13 +36,16 @@ export interface BackupPeek {
   rows: number;
 }
 
-/** 고른 파일이 백업인지, 어느 회사·언제 백업인지 미리 본다 (서버에 보내기 전) */
-export async function peekBackup(file: File): Promise<{ peek: BackupPeek; gz: Uint8Array }> {
-  const raw = new Uint8Array(await file.arrayBuffer());
+/** 압축을 풀고 회사 백업인지 본다 */
+async function readBackup(raw: Uint8Array): Promise<Record<string, unknown>> {
   let text: string;
   if (isGzip(raw)) {
     if (typeof DecompressionStream === "undefined") throw new Error("이 브라우저는 압축 파일을 열 수 없습니다. 크롬·엣지 최신 버전에서 해 주세요.");
-    text = new TextDecoder().decode(await pipe(raw, new DecompressionStream("gzip")));
+    try {
+      text = new TextDecoder().decode(await pipe(raw, new DecompressionStream("gzip")));
+    } catch {
+      throw new Error("깨진 파일입니다. 내려받다가 끊겼을 수 있습니다 — 다시 받아 주세요.");
+    }
   } else text = new TextDecoder().decode(raw);
   let j: Record<string, unknown>;
   try {
@@ -51,6 +55,13 @@ export async function peekBackup(file: File): Promise<{ peek: BackupPeek; gz: Ui
   }
   if (j.format !== "taekang-site-intelligence-backup") throw new Error("태강 현장관리 백업 파일이 아닙니다.");
   if (!Array.isArray(j.members)) throw new Error("시연(DEMO) 화면에서 내려받은 가상 자료는 복원할 수 없습니다. 운영 화면의 ‘전체 자료 백업’ 파일을 골라 주세요.");
+  return j;
+}
+
+/** 고른 파일이 백업인지, 어느 회사·언제 백업인지 미리 본다 (서버에 보내기 전) */
+export async function peekBackup(file: File): Promise<{ peek: BackupPeek; gz: Uint8Array }> {
+  const raw = new Uint8Array(await file.arrayBuffer());
+  const j = await readBackup(raw);
   const data = (j.data ?? {}) as Record<string, unknown>;
   const members = j.members as { email?: string; role?: string; active?: boolean }[];
   // 사용자 목록(users)은 자료 건수에 넣지 않는다 — 복원 결과의 ‘자료 N건’과 같은 숫자가 나오게
@@ -165,14 +176,13 @@ export interface PhotoRestoreResult {
   failed: number;
 }
 
-/** 사진 백업 ZIP에서 꺼내 올린다 — 원본이 없는 사진만 서버가 채운다. 한 번에 40장·3MB 이하로 나눠 보낸다 */
-export async function uploadPhotoZip(file: File, onProgress: (done: number, total: number) => void): Promise<PhotoRestoreResult> {
-  const buf = new Uint8Array(await file.arrayBuffer());
+/** ZIP을 열어 사진 목록과, 목록의 사진을 찾는 법을 돌려준다 */
+async function openPhotoZip(buf: Uint8Array): Promise<{ manifest: PhotoManifest; findFile: (item: PhotoManifest["photos"][number]) => ReturnType<typeof readZip>[number] | undefined }> {
   let files;
   try {
     files = readZip(buf);
   } catch {
-    throw new Error("ZIP 파일이 아닙니다. ‘사진 백업’에서 내려받은 파일(taekang_photos_….zip)을 골라 주세요.");
+    throw new Error("ZIP 파일이 아니거나 깨졌습니다. ‘사진 백업’에서 내려받은 파일(taekang_photos_….zip)을 골라 주세요.");
   }
   const mf = files.find((f) => f.name === "photos.json" || f.name.endsWith("/photos.json"));
   if (!mf) throw new Error("사진 백업 파일이 아닙니다(목록 photos.json이 없음).");
@@ -192,6 +202,29 @@ export async function uploadPhotoZip(file: File, onProgress: (done: number, tota
     const tail = photoIdSuffix(item.id, item.mime);
     return files.find((f) => f.name.endsWith(tail));
   };
+  return { manifest, findFile };
+}
+
+/** 받아 둔 백업 파일이 정말 열리는지 (D-123) — 전체 자료(.json.gz)와 사진(.zip). 서버로 보내지 않는다 */
+export async function checkBackupFile(file: File, db: DemoDB): Promise<BackupCheck> {
+  try {
+    const raw = new Uint8Array(await file.arrayBuffer());
+    if (raw[0] !== 0x50 || raw[1] !== 0x4b) return checkDataBackup(await readBackup(raw), db);
+    const { manifest, findFile } = await openPhotoZip(raw);
+    let broken = 0;
+    for (const item of manifest.photos) {
+      const f = findFile(item);
+      if (!f || !(await unzipEntry(f).catch(() => null))) broken += 1;
+    }
+    return checkPhotoBackup({ month: String(manifest.month), ids: manifest.photos.map((p) => String(p.id)), broken }, db);
+  } catch (e) {
+    return { tone: "err", title: e instanceof Error ? e.message : "파일을 읽지 못했습니다.", lines: [] };
+  }
+}
+
+/** 사진 백업 ZIP에서 꺼내 올린다 — 원본이 없는 사진만 서버가 채운다. 한 번에 40장·3MB 이하로 나눠 보낸다 */
+export async function uploadPhotoZip(file: File, onProgress: (done: number, total: number) => void): Promise<PhotoRestoreResult> {
+  const { manifest, findFile } = await openPhotoZip(new Uint8Array(await file.arrayBuffer()));
   const out: PhotoRestoreResult = { saved: 0, existed: 0, unknown: 0, invalid: 0, mismatch: 0, corrupt: 0, notFound: 0, failed: 0 };
   let batch: { id: string; mime: string; data: string }[] = [];
   let size = 0;

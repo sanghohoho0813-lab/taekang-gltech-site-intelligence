@@ -103,7 +103,7 @@ export function LaunchBoard() {
     if (failed.length) toast.push({ tone: "err", title: `임시 비밀번호를 만들지 못했습니다: ${failed.join(", ")}` });
     setSlips(toSlips(chosen, pw));
     void load();
-    void liveFetch();
+    void liveFetch(true);
   };
 
   const verdictOk = rep.blockers.length === 0;

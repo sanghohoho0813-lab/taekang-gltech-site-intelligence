@@ -1,7 +1,8 @@
 import type { NextRequest } from "next/server";
-import { executeCommand } from "@/server/service";
+import { executeCommand, viewerKey } from "@/server/service";
+import { ME_HEADER } from "@/lib/data/sync";
 import { RULES, limited } from "@/server/rateLimit";
-import { crossSite, errorResponse, notLive, readJson, requireMember, stateJson } from "@/server/http";
+import { crossSite, errorResponse, json, notLive, readJson, requireMember, stateJson } from "@/server/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -15,11 +16,14 @@ export async function POST(req: NextRequest) {
   try {
     const m = await requireMember(req);
     if (m instanceof Response) return m;
+    // 화면을 연 사람과 지금 로그인한 사람이 다르면 저장하지 않는다 — 앞사람이 적은 것이 뒷사람 이름으로 남지 않게 (D-124)
+    const me = req.headers.get(ME_HEADER);
+    if (me && me !== m.id) return json({ error: "이 기기에서 다른 사람이 로그인했습니다. 화면을 새로 엽니다.", code: "SWITCHED" }, 409);
     const slow = limited(RULES.commands, m.id);
     if (slow) return slow;
     const body = (await readJson(req)) as { name?: unknown; args?: unknown };
     const { result, rev, db } = await executeCommand(m, body.name, body.args);
-    return stateJson(req, db, { result, rev });
+    return stateJson(req, db, { result, rev, who: viewerKey(m) });
   } catch (e) {
     return errorResponse(e);
   }

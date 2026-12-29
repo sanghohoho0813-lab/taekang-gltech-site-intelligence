@@ -410,6 +410,20 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     const backup = JSON.parse(backupText);
     expect(backup.data.sites.map((x: { shortName: string }) => x.shortName)).toContain("물류센터");
     expect(backup.data.importBatches.length).toBeGreaterThanOrEqual(2);
+    // 받아 둔 파일 확인 (D-123) — 서버로 보내지 않고 이 화면에서만 연다 · 끊긴 파일은 다시 받으라고
+    const sent: string[] = [];
+    page.on("request", (r) => r.method() === "POST" && sent.push(r.url()));
+    const file = await exp.body();
+    await page.getByTestId("backup-check-file").setInputFiles([
+      { name: "taekang_backup_1.json.gz", mimeType: "application/gzip", buffer: file },
+      { name: "taekang_backup_2.json.gz", mimeType: "application/gzip", buffer: file.subarray(0, file.length - 200) },
+    ]);
+    const checked = page.getByTestId("backup-check-result");
+    await expect(checked).toHaveCount(2);
+    await expect(checked.nth(0)).toContainText("잘 열리는 백업입니다");
+    await expect(checked.nth(0)).toContainText("taekang_backup_1.json.gz");
+    await expect(checked.nth(1)).toContainText("깨진 파일입니다");
+    expect(sent).toEqual([]);
     // 활동 이력: 서버에서 조건으로 찾기 (자료 가져오기·취소가 남아 있음)
     await page.goto("/audit");
     await page.getByTestId("audit-type").selectOption("import");
@@ -1998,6 +2012,7 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.getByTestId("payroll-undo").click();
     await page.getByTestId("payroll-undo-confirm").click();
     await expect(page.getByTestId("payroll-intro")).toBeVisible();
+    await modalSettled(page);
     db = (await (await page.request.get("/api/state")).json()).db;
     expect(db.laborStatements[0].undoneAt).toBeTruthy();
     expect(db.costEntries.find((e: { id: string }) => e.id === st.entryIds[0]).status).toBe("voided");
@@ -2095,5 +2110,48 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     expect(api.status()).toBe(200);
     expect(await api.text()).not.toContain("vercel_blob_rw_");
     await ceo.context().close();
+  });
+
+  test("한 브라우저에서 사람이 바뀜 (D-124): 대표가 열어 둔 탭에 현장소장이 로그인 → 그 탭의 금액이 사라지고 현장 첫 화면으로 · 적던 저장은 남의 이름으로 안 됨 · 로그아웃 뒤 ‘뒤로’에도 안 보임", async ({ browser }) => {
+    const a = await login(browser, CEO.email, CEO.password);
+    const errors: string[] = [];
+    a.on("pageerror", (e) => errors.push(e.message));
+    await a.goto("/finance");
+    // 대표·본사만 보는 숫자 (현장소장은 자기가 보낸 보고의 금액만 본다)
+    const money = /\d+(\.\d+)?억|이익률|미수/;
+    await expect(a.locator("main")).toContainText(money);
+    const before = ((await (await a.request.get("/api/state")).json()) as { db: { me: string } }).db.me;
+    // 같은 브라우저의 다른 탭에서 현장소장이 로그인
+    const b = await a.context().newPage();
+    await b.goto("/login");
+    await b.locator("#l-email").fill(FIELD.email);
+    await b.locator("#l-pw").fill(FIELD.password);
+    await b.getByTestId("login-submit").click();
+    await b.waitForURL((u) => !u.pathname.startsWith("/login"));
+    // 회사 자료는 그대로인데도(번호가 같음) 앞사람 탭이 바뀐다
+    await expect(a).toHaveURL(/\/m(\/|$|\?)|\/easy|\/field/, { timeout: 15_000 });
+    await expect(a.locator("main")).toBeVisible();
+    // 화면에 보이는 글만 (body에는 안 보이는 코드 글자도 들어 있다)
+    await expect.poll(() => a.locator("body").innerText()).not.toMatch(money);
+    const st = (await (await a.request.get("/api/state")).json()) as { db: { me: string; billings: unknown[] } };
+    expect(st.db.billings).toEqual([]);
+    // 앞사람 화면이 보낸 저장은 받지 않는다
+    const r = await a.request.post("/api/commands", { headers: { "x-tk-me": before }, data: { name: "setCompanySettings", args: {} } });
+    expect(r.status()).toBe(409);
+    expect(((await r.json()) as { code: string }).code).toBe("SWITCHED");
+    await a.context().close();
+    // 로그아웃 → ‘뒤로’
+    const c = await login(browser, CEO.email, CEO.password);
+    c.on("pageerror", (e) => errors.push(e.message));
+    await c.goto("/finance");
+    await expect(c.locator("main")).toContainText(money);
+    await c.getByTestId("user-menu").click();
+    await c.getByTestId("logout").click();
+    await expect(c).toHaveURL(/\/login/);
+    await c.goBack().catch(() => {});
+    await expect.poll(() => c.locator("body").innerText()).not.toMatch(money);
+    await expect(c).toHaveURL(/\/login/, { timeout: 15_000 });
+    expect(errors).toEqual([]);
+    await c.context().close();
   });
 });

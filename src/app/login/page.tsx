@@ -8,6 +8,7 @@ import { AuthFrame } from "@/components/auth/AuthFrame";
 import { Notice, cx } from "@/components/ui/primitives";
 import { BigLabel, HangulWarning, HqCall, PasswordInput, bigInputCls } from "@/components/auth/BigInputs";
 import { api } from "@/lib/live/api";
+import { announceSession } from "@/lib/data/store";
 import { canAccess, homeFor } from "@/lib/nav";
 import { safeNext } from "@/lib/live/safeNext";
 import type { RoleId } from "@/lib/domain/types";
@@ -86,6 +87,8 @@ function LoginForm() {
     } catch {
       // 무시
     }
+    // 이 브라우저에 열려 있던 앞사람의 다른 탭이 바로 바뀌게 (D-124)
+    announceSession();
     const { role, mustChangePassword } = r.data.me;
     // 다른 사람으로 바꿔 로그인했거나, 그 역할이 못 여는 화면이면 ‘next’를 따르지 않고 그 사람의 첫 화면으로 (D-68 점검 반영)
     const next = switching ? null : safeNext(params.get("next"));

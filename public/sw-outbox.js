@@ -93,7 +93,8 @@
       try {
         r = await deps.fetch("/api/commands", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          // 누구 것인지 함께 — 그사이 다른 사람이 로그인했으면 서버가 받지 않는다 (D-124)
+          headers: { "Content-Type": "application/json", "x-tk-me": me.id },
           credentials: "same-origin",
           body: JSON.stringify({ name: it.name, args: it.args }),
         });
@@ -109,6 +110,7 @@
         sent += 1;
         continue;
       }
+      if (body && body.code === "SWITCHED") return { sent: sent, failed: failed, stopped: "login" };
       if (r.status === 401 || (r.status === 403 && body && body.code === "MUST_CHANGE_PASSWORD")) return { sent: sent, failed: failed, stopped: "login" };
       if (r.status >= 500 || r.status === 429 || !body) {
         await save(it, { tries: (it.tries || 0) + 1 });

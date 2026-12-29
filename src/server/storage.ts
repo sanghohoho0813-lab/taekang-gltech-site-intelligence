@@ -6,12 +6,43 @@ import type { DemoDB } from "@/lib/domain/types";
 import { todayIso } from "@/lib/domain/format";
 import { getDb } from "./sql";
 
+type Use = DemoDB["storage"];
 const KEEP_MS = 10 * 60_000;
-const kept = new Map<string, { at: number; use: DemoDB["storage"] }>();
+/** 재지 못했으면 1분 뒤에 다시 (화면을 열 때마다 되풀이하지 않게) */
+const RETRY_MS = 60_000;
+/** 저장은 이미 끝났는데 크기를 재느라 답이 늦지 않게 — 이만큼만 기다리고, 늦으면 먼저 잰 값을 쓴다 (D-124) */
+const WAIT_MS = 1_500;
+const kept = new Map<string, { until: number; use: Use }>();
+const running = new Map<string, Promise<Use>>();
 
-export async function storageUse(companyId: string, now = Date.now()): Promise<DemoDB["storage"]> {
+export async function storageUse(companyId: string, now = Date.now(), measure: typeof measureUse = measureUse): Promise<Use> {
   const old = kept.get(companyId);
-  if (old && now - old.at < KEEP_MS) return old.use;
+  if (old && now < old.until) return old.use;
+  let job = running.get(companyId);
+  if (!job) {
+    job = measure(companyId, now)
+      .then((use) => (kept.set(companyId, { until: now + KEEP_MS, use }), use))
+      .catch((e) => {
+        console.error("[storage]", e);
+        kept.set(companyId, { until: now + RETRY_MS, use: old?.use });
+        return old?.use;
+      })
+      .finally(() => running.delete(companyId));
+    running.set(companyId, job);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<Use>((done) => {
+    timer = setTimeout(() => {
+      // 1분 동안은 다시 기다리지 않는다. 늦게라도 끝나면 그 값으로 바뀐다
+      kept.set(companyId, { until: now + RETRY_MS, use: old?.use });
+      running.delete(companyId);
+      done(old?.use);
+    }, WAIT_MS);
+  });
+  return Promise.race([job, late]).finally(() => clearTimeout(timer));
+}
+
+async function measureUse(companyId: string, now: number): Promise<Use> {
   const db = await getDb();
   const [size] = await db.query<{ n: string | number }>(`select pg_database_size(current_database()) as n`);
   // 쌓인 날은 사진 기록의 날짜로 — 백업에서 사진을 되돌린 날에 한꺼번에 쌓인 것으로 세지 않게
@@ -23,7 +54,5 @@ export async function storageUse(companyId: string, now = Date.now()): Promise<D
     [companyId, new Date(now - 90 * 86_400_000).toISOString()],
   );
   const since = p.since && Number.isFinite(Date.parse(p.since)) ? todayIso(new Date(p.since)) : null;
-  const use = { total: Number(size.n), photos: Number(p.bytes), count: Number(p.n), recent: Number(p.recent), since };
-  kept.set(companyId, { at: now, use });
-  return use;
+  return { total: Number(size.n), photos: Number(p.bytes), count: Number(p.n), recent: Number(p.recent), since };
 }

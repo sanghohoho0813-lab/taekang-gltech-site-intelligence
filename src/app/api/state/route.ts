@@ -1,5 +1,5 @@
 import type { NextRequest } from "next/server";
-import { currentRev, getView } from "@/server/service";
+import { currentRev, getView, viewerKey } from "@/server/service";
 import { NextResponse } from "next/server";
 import { errorResponse, notLive, renewCookie, requireMember, stateJson } from "@/server/http";
 
@@ -18,9 +18,11 @@ export async function GET(req: NextRequest) {
     const m = await requireMember(req, false, (exp) => (renewed = exp));
     if (m instanceof Response) return m;
     const known = req.nextUrl.searchParams.get("rev");
-    if (known !== null && Number(known) === (await currentRev(m.companyId))) return renewCookie(new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } }), req, renewed);
+    // 번호가 같아도 묻는 사람이나 그 권한이 바뀌었으면 다시 준다 — 같은 브라우저에서 다른 사람이 로그인하면 앞사람 자료가 남던 문제 (D-124)
+    const who = req.nextUrl.searchParams.get("who");
+    if (known !== null && (who === null || who === viewerKey(m)) && Number(known) === (await currentRev(m.companyId))) return renewCookie(new NextResponse(null, { status: 204, headers: { "Cache-Control": "no-store" } }), req, renewed);
     const { rev, db } = await getView(m);
-    return renewCookie(stateJson(req, db, { rev }), req, renewed);
+    return renewCookie(stateJson(req, db, { rev, who: viewerKey(m) }), req, renewed);
   } catch (e) {
     return errorResponse(e);
   }

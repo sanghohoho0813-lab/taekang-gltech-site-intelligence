@@ -20,6 +20,7 @@ import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
 import { IntegrityCard } from "./IntegrityCard";
+import { BackupCheckBox } from "./BackupCheckBox";
 import { PhotoBackup } from "./PhotoBackup";
 import { StorageCard } from "./StorageCard";
 
@@ -40,6 +41,13 @@ export function DataBoard() {
     const k = new URLSearchParams(window.location.search).get("kind");
     if (k && k in IMPORT_SPECS) setKind(k as ImportKind);
     if (k || window.location.hash === "#import") setTimeout(() => importRef.current?.scrollIntoView({ block: "start" }), 300);
+  }, [db !== null]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 주소로 바로 열었을 때(#backup · #backup-check · #storage) — 화면이 그려진 뒤 그 카드로 내려간다
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    if (!db || !["backup", "backup-check", "storage"].includes(id)) return;
+    const t = setTimeout(() => document.getElementById(id)?.scrollIntoView({ block: "start" }), 400);
+    return () => clearTimeout(t);
   }, [db !== null]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!db) return <PageSkeleton />;
   const today = todayIso();
@@ -464,13 +472,6 @@ function BatchList() {
 /** 전체 자료 백업 (대표 전용) — 고객이 자기 데이터를 직접 보관 (계약 4단계 인수인계) */
 function BackupCard() {
   const { db, role } = useMe();
-  const ready = !!db && role === "ceo";
-  // 복원 결과 화면의 ‘자료 이관·점검 → 전체 자료 백업’ 바로 가기(#backup) — 화면이 그려진 뒤 카드로 내려간다 (점검 반영)
-  useEffect(() => {
-    if (!ready || typeof window === "undefined" || window.location.hash !== "#backup") return;
-    const t = setTimeout(() => document.getElementById("backup")?.scrollIntoView({ block: "start" }), 400);
-    return () => clearTimeout(t);
-  }, [ready]);
   if (!db || role !== "ceo") return null;
   const demoDownload = () => {
     const blob = new Blob([JSON.stringify({ format: "taekang-site-intelligence-backup", version: 1, exportedAt: new Date().toISOString(), note: "DEMO 브라우저 자료 (가상 데이터)", data: db }, null, 1)], { type: "application/json" });
@@ -512,6 +513,7 @@ function BackupCard() {
             : "현장·원가·기성·변경공사·출퇴근·보고·작업 인원·지시·요청·이력이 모두 들어갑니다. 시연 자료라 사진 원본·사용자 목록은 빠지고, 복원에는 쓸 수 없습니다."}
         </p>
       </div>
+      {IS_LIVE && <BackupCheckBox />}
       {IS_LIVE && <PhotoBackup />}
     </Card>
   );

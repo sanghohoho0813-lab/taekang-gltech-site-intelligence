@@ -43,7 +43,7 @@ function* buffers(pieces: string[]): Generator<Buffer> {
 }
 
 /** 화면이 가진 묶음을 알려 오면 바뀐 것만, 예전 화면(머리말 없음)에는 전부 */
-export function stateJson(req: NextRequest, view: DemoDB, head: { rev: number; result?: unknown }): NextResponse {
+export function stateJson(req: NextRequest, view: DemoDB, head: { rev: number; who: string; result?: unknown }): NextResponse {
   const have = req.headers.get(HAVE_HEADER);
   return bigJson(have === null ? [JSON.stringify({ ...head, db: view })] : syncPieces(view, have, head));
 }

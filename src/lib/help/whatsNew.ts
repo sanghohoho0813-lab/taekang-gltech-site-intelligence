@@ -15,6 +15,7 @@ export interface NewThing {
 export const WHATS_NEW: NewThing[] = [
   { on: "2026-12-30", title: "하려는 일로 찾기", what: "맨 위 찾기에 ‘청구서’, ‘못 받은 돈’, ‘C현장 사진’처럼 적으면 그 화면으로 바로 갑니다. 휴대폰은 전체 메뉴 맨 위에 있습니다.", href: "/dashboard" },
   { on: "2026-12-30", title: "저장 공간 보기", what: "현장 사진이 쌓여 DB가 얼마나 찼는지, 지금 속도면 언제 찰지 보여 줍니다. 곧 차면 처리 대기에도 나옵니다.", href: "/data#storage", only: "live" },
+  { on: "2026-12-30", title: "받아 둔 백업 확인", what: "내려받은 백업 파일을 고르면 정말 열리는지, 받은 뒤 새로 생긴 기록이 몇 건인지 알려 줍니다(대표).", href: "/data#backup-check", only: "live" },
   { on: "2026-12-29", title: "기성 청구서 한 장", what: "넣어 둔 기성에서 발주처에 낼 청구서를 바로 만듭니다. 인쇄·PDF·엑셀.", href: "/finance/invoice" },
   { on: "2026-12-29", title: "변경공사 승인 요청서 · 확인서", what: "바뀐 내용과 금액, 현장 사진을 한 장에 담아 발주처 서명을 받습니다.", href: "/finance/change" },
   { on: "2026-12-29", title: "거래처 내역서", what: "기성·입금·공제를 날짜순으로 정리해 남은 금액을 맞춰 봅니다. 보낼 글도 복사합니다.", href: "/finance/statement" },

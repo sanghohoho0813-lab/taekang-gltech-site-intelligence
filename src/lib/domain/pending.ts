@@ -76,7 +76,7 @@ export function pendingItems(db: DemoDB, today: string, live: boolean, role?: st
     ...(() => {
       const o = db.storage ? storageOutlook(db.storage, db.settings?.dbPlan, today) : null;
       if (!o || (o.level !== "soon" && o.level !== "over") || o.plan === "pro") return [];
-      return [{ key: "storage" as const, label: `저장 공간 ${Math.round(o.ratio * 100)}% 참${o.fullMonth && o.level === "soon" ? ` — 지금 속도면 ${Number(o.fullMonth.slice(5))}월쯤 가득` : " — 넘으면 앱이 멈출 수 있음"}`, n: 1, href: "/data#storage" }];
+      return [{ key: "storage" as const, label: `저장 공간 ${Math.round(o.ratio * 100)}% 참${o.fullMonth && o.level === "soon" && o.monthsLeft! <= 6 ? ` — 지금 속도면 ${Number(o.fullMonth.slice(5))}월쯤 가득` : " — 넘으면 앱이 멈출 수 있음"}`, n: 1, href: "/data#storage" }];
     })(),
     ...closeRows,
     // 노무비 명세서 (D-99) — 명세서를 쓰기 시작한 회사에서 지난 달 명세서가 아직 없으면 (본사만 · 서버가 현장 직원에게는 명세서를 주지 않음)

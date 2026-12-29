@@ -9,7 +9,7 @@ import { useSyncExternalStore } from "react";
 import type { DemoDB, RoleId } from "@/lib/domain/types";
 import { createSeed, ROLE_DEFAULT_USER } from "./seed";
 import { CommandError } from "./commands";
-import { HAVE_HEADER, applySync, haveOf, isSyncBody, type SyncSnap } from "./sync";
+import { HAVE_HEADER, ME_HEADER, applySync, haveOf, isSyncBody, type SyncSnap } from "./sync";
 import { COMMANDS, type CommandArgs, type CommandName, type CommandResult } from "./registry";
 import { applyLocationRetention } from "./privacyCommands";
 import { applyShareRetention } from "./shareCommands";
@@ -192,6 +192,8 @@ let liveRev = -1;
 let liveError: string | null = null;
 let liveSyncedAt: string | null = null;
 let inflight: Promise<void> | null = null;
+/** 이 자료를 누구에게, 어떤 권한으로 준 것인지 서버가 붙인 표시 (D-124) — 다음에 물을 때 함께 보낸다 */
+let liveWho: string | null = null;
 /** 바뀐 만큼만 받기를 끔 (합치지 못한 적이 있을 때) */
 let syncOff = false;
 
@@ -202,7 +204,7 @@ function startLive() {
   try {
     channel = new BroadcastChannel(CHANNEL);
     // 같은 브라우저의 다른 탭·프레임이 저장하면 바로 다시 읽는다
-    channel.onmessage = (ev: MessageEvent<{ kind?: string }>) => (ev.data?.kind === "db" ? void liveFetch() : refreshFromStorage());
+    channel.onmessage = (ev: MessageEvent<{ kind?: string }>) => (ev.data?.kind === "db" ? void liveFetch(true) : refreshFromStorage());
   } catch {
     channel = null;
   }
@@ -219,6 +221,8 @@ function startLive() {
 function goLogin() {
   if (isStandalonePath(window.location.pathname) && window.location.pathname !== "/account") return;
   const next = window.location.pathname + window.location.search;
+  // 로그인이 풀렸으면 자료도 지운다 — ‘뒤로’를 눌러도 되살아나지 않게 (D-124)
+  forgetLive();
   window.location.assign(`/login${next && next !== "/" ? `?next=${encodeURIComponent(next)}` : ""}`);
 }
 
@@ -239,17 +243,57 @@ function handleAuth(status: number, body: { code?: string } | null): boolean {
 let liveSnap: SyncSnap | null = null;
 
 /** 답을 회사 자료로. 가진 묶음과 합칠 때는 **보낼 때 가지고 있던 것**(base)과 합친다 — 기다리는 사이 다른 답이 먼저 왔을 수 있다 */
-function readLive(body: unknown, base: SyncSnap | null): { db: DemoDB; rev: number; snap: SyncSnap | null } {
-  const b = body as { db: DemoDB; rev: number };
-  if (!isSyncBody(body)) return { db: b.db, rev: Number(b.rev), snap: null };
+function readLive(body: unknown, base: SyncSnap | null): LiveAnswer {
+  const b = body as { db: DemoDB; rev: number; who?: unknown };
+  const who = typeof b.who === "string" ? b.who : null;
+  if (!isSyncBody(body)) return { db: b.db, rev: Number(b.rev), snap: null, who };
   const snap = applySync(base, body);
-  return { db: snap.db, rev: Number(body.rev), snap };
+  return { db: snap.db, rev: Number(body.rev), snap, who };
 }
 
-function applyLive({ db, rev, snap }: { db: DemoDB; rev: number; snap: SyncSnap | null }) {
-  if (rev < liveRev) return;
+/** 가지고 있던 회사 자료를 화면에서 지운다 */
+function forgetLive() {
+  liveDb = null;
+  liveRev = -1;
+  liveWho = null;
+  liveSnap = null;
+  emit();
+}
+
+/** 같은 브라우저에서 다른 사람이 로그인했다 — 앞사람 자료를 지우고 새 사람의 첫 화면으로 (D-124) */
+function switchPerson() {
+  forgetLive();
+  window.location.replace("/");
+}
+
+/** 로그인·로그아웃을 같은 브라우저의 다른 탭에 바로 알린다 — 앞사람 화면이 남아 있지 않게 (D-124) */
+export function announceSession() {
+  if (channel) return broadcast("db");
+  try {
+    const c = new BroadcastChannel(CHANNEL);
+    c.postMessage({ kind: "db" });
+    c.close();
+  } catch {
+    // 없는 브라우저 — 그 탭을 다시 볼 때 알게 된다
+  }
+}
+
+interface LiveAnswer {
+  db: DemoDB;
+  rev: number;
+  snap: SyncSnap | null;
+  who: string | null;
+}
+
+/**
+ * asked: 물어볼 때 화면이 가지고 있던 번호. 기다리는 사이 더 새 답을 받았으면 늦게 온 옛 답은 버린다.
+ * 물어볼 때보다도 낮은 번호가 오면 DB를 예전 시점으로 되돌린 것이다 — 버리면 저장한 것도 화면에 안 보여 또 넣게 된다 (D-124)
+ */
+function applyLive({ db, rev, snap, who }: LiveAnswer, asked: number) {
+  if (rev < liveRev && rev >= asked) return;
   liveDb = db;
   liveRev = rev;
+  liveWho = who;
   liveSnap = snap;
   liveError = null;
   liveSyncedAt = new Date().toISOString();
@@ -257,12 +301,14 @@ function applyLive({ db, rev, snap }: { db: DemoDB; rev: number; snap: SyncSnap 
   emit();
 }
 
-export function liveFetch(): Promise<void> {
-  if (inflight) return inflight;
+/** again: 이미 받고 있으면 그것이 끝난 뒤 한 번 더 — 받고 있던 답은 방금 바뀐 것보다 먼저 만들어졌을 수 있다 */
+export function liveFetch(again = false): Promise<void> {
+  if (inflight) return again ? inflight.then(() => liveFetch()) : inflight;
   inflight = (async () => {
     try {
       const base = liveSnap;
-      const r = await fetch(`/api/state${liveRev >= 0 ? `?rev=${liveRev}` : ""}`, { cache: "no-store", credentials: "same-origin", headers: syncOff ? {} : { [HAVE_HEADER]: haveOf(base) } });
+      const asked = liveRev;
+      const r = await fetch(`/api/state${asked >= 0 ? `?rev=${asked}${liveWho ? `&who=${encodeURIComponent(liveWho)}` : ""}` : ""}`, { cache: "no-store", credentials: "same-origin", headers: syncOff ? {} : { [HAVE_HEADER]: haveOf(base) } });
       if (r.status === 204) {
         liveSyncedAt = new Date().toISOString();
         if (liveError) {
@@ -288,7 +334,8 @@ export function liveFetch(): Promise<void> {
         liveRev = -1;
         return;
       }
-      applyLive(next);
+      if (liveDb && liveDb.me !== next.db.me) return switchPerson();
+      applyLive(next, asked);
     } catch {
       liveError = "서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요.";
       emit();
@@ -313,6 +360,9 @@ export async function logout() {
     await import("@/lib/browser/push").then((m) => m.unsubscribeThisDevice()).catch(() => {});
     await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
   } finally {
+    announceSession();
+    // 로그아웃한 뒤 ‘뒤로’를 눌러도 앞의 화면이 되살아나지 않게
+    forgetLive();
     window.location.assign("/login");
   }
 }
@@ -450,13 +500,20 @@ export async function run<N extends CommandName>(name: N, args: CommandArgs<N>):
   }
   let r: Response;
   const base = liveSnap;
+  const asked = liveRev;
+  const me = liveDb?.me;
   try {
-    r = await fetch("/api/commands", { method: "POST", headers: { "Content-Type": "application/json", ...(syncOff ? {} : { [HAVE_HEADER]: haveOf(base) }) }, credentials: "same-origin", body: JSON.stringify({ name, args }) });
+    r = await fetch("/api/commands", { method: "POST", headers: { "Content-Type": "application/json", ...(me ? { [ME_HEADER]: me } : {}), ...(syncOff ? {} : { [HAVE_HEADER]: haveOf(base) }) }, credentials: "same-origin", body: JSON.stringify({ name, args }) });
   } catch {
     throw new CommandError("서버에 연결할 수 없습니다. 인터넷 연결을 확인한 뒤 다시 시도해주세요.", "NETWORK");
   }
   const body = await r.json().catch(() => null);
   if (handleAuth(r.status, body)) throw new CommandError("로그인이 필요합니다.", "STATE");
+  if (body?.code === "SWITCHED") {
+    // 앞사람이 적은 것을 뒷사람 이름으로 저장하지 않는다. ‘연결 안 됨’으로 다뤄 휴대폰 보관함에 앞사람 것으로 남게 하고, 담을 틈을 준 뒤 화면을 바꾼다
+    window.setTimeout(switchPerson, 1500);
+    throw new CommandError(body.error, "NETWORK");
+  }
   // 서버가 잠시 바쁨(5xx·요청 제한·게이트웨이 오류) — 다시 보내면 되는 경우라 ‘연결 안 됨’과 같이 다룬다 (리뷰 반영)
   if (!r.ok && (r.status >= 500 || r.status === 429 || !body)) throw new CommandError("서버가 잠시 응답하지 않습니다. 잠시 뒤 다시 시도해주세요.", "NETWORK");
   if (!r.ok) {
@@ -465,11 +522,11 @@ export async function run<N extends CommandName>(name: N, args: CommandArgs<N>):
   }
   if (!body?.db) {
     // 저장은 끝났는데 답이 오다가 끊긴 경우 — 화면을 다시 읽어 저장된 모습을 보여 준다 (D-120)
-    void liveFetch();
+    void liveFetch(true);
     throw new CommandError("저장한 뒤 답을 받다가 연결이 끊겼습니다. 화면에 저장됐는지 확인한 뒤, 안 되어 있으면 다시 시도해주세요.", "NETWORK");
   }
   try {
-    applyLive(readLive(body, base));
+    applyLive(readLive(body, base), asked);
   } catch {
     // 저장은 됐다 — 화면만 전부 다시 받는다
     syncOff = true;

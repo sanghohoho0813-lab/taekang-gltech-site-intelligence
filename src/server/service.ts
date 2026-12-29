@@ -2,6 +2,7 @@
  * LIVE 서비스 — 명령 실행·데이터 조회·최초 설정·사용자 관리.
  * 모든 쓰기는 회사 단위 잠금(select ... for update) 안에서: 최신 데이터 로드 → 권한 검사 → 순수 명령 실행 → 차이 저장.
  */
+import { createHash } from "node:crypto";
 import { pairHash, pairKiosk } from "@/lib/data/attendanceCommands";
 import { hex, randomBytes } from "@/lib/domain/hmac";
 import type { ActivityLog, DemoDB, RoleId } from "@/lib/domain/types";
@@ -67,7 +68,7 @@ async function addServerNotes(m: Member, view: DemoDB): Promise<void> {
   }
   // 저장 공간 (D-121) — 재지 못해도 화면은 열린다
   if (m.role === "ceo" || m.role === "manager") {
-    const use = await storageUse(m.companyId).catch((e) => (console.error("[storage]", e), undefined));
+    const use = await storageUse(m.companyId);
     if (use) view.storage = use;
   }
 }
@@ -173,6 +174,11 @@ export async function exportCompany(m: Member): Promise<{ filename: string; body
   );
   const stamp = todayIso(new Date(exportedAt)).replace(/-/g, ""); // 한국 날짜 (새벽에 받은 백업이 전날 이름이 되지 않게)
   return { filename: `taekang_backup_${stamp}.json`, body };
+}
+
+/** 누구에게 어떤 권한으로 준 자료인지 (D-124) — 사람·역할·맡은 현장이 바뀌면 값이 바뀐다. 내용은 알 수 없다 */
+export function viewerKey(m: Member): string {
+  return createHash("sha256").update(JSON.stringify([m.id, m.role, m.siteIds, m.partnerSiteIds, canApprove(m)])).digest("base64url").slice(0, 12);
 }
 
 export async function currentRev(companyId: string): Promise<number> {

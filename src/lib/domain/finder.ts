@@ -106,6 +106,7 @@ export const FIND_TASKS: Task[] = [
   { label: "아침 알림", at: "설정", href: "/settings#brief", words: "알림 아침알림 요약", only: "demo" },
   { label: "이 휴대폰 알림 켜기 · 끄기", at: "설정 → 내 계정", href: "/settings#account", words: "알림 휴대폰알림 푸시 소리", only: "live" },
   { label: "전체 자료 백업 받기", at: "자료 이관·점검", href: "/data#backup", words: "백업 보관 저장 복원 자료받기 내려받기", ceo: true },
+  { label: "받아 둔 백업 파일 확인", at: "자료 이관·점검", href: "/data#backup-check", words: "백업확인 백업검사 백업열기 파일확인", ceo: true, only: "live" },
   { label: "저장 공간 보기", at: "자료 이관·점검", href: "/data#storage", words: "용량 사진용량 남은용량 디비 db 요금제 서버용량", only: "live" },
   { label: "지난 자료 엑셀로 넣기", at: "자료 이관·점검", href: "/data#import", words: "이관 가져오기 엑셀 붙여넣기 예전자료 자료넣기 csv 업로드" },
   { label: "숫자 맞추기 점검", at: "자료 이관·점검", href: "/data#integrity", words: "숫자다름 숫자안맞음 금액안맞음 안맞아 점검" },

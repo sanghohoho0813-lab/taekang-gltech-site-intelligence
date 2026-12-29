@@ -41,7 +41,9 @@ export function StorageCard({ db }: { db: DemoDB }) {
           <b className="num">{fmtBytes(use.total)}</b> / <span className="num">{fmtBytes(o.limit)}</span> 사용 (<span className="num">{pct}%</span>) · {use.count ? <>그중 사진·증빙 <span className="num">{use.count.toLocaleString("ko-KR")}장 {fmtBytes(use.photos)}</span></> : "사진은 아직 없습니다"}
         </p>
         <p className="text-[0.86rem] text-ink-2" data-testid="storage-outlook">
-          {o.perMonth === null
+          {use.since && use.recent === 0
+            ? "최근 석 달에 새로 올라온 사진이 없습니다."
+            : o.perMonth === null
             ? `아직 사진이 ${STORAGE_MIN_DAYS}일치가 안 쌓여 언제 찰지는 말할 수 없습니다.`
             : o.fullMonth
               ? `최근 석 달처럼 한 달에 ${fmtBytes(o.perMonth)}씩 쌓이면 ${monthText(o.fullMonth)}쯤 찹니다.`

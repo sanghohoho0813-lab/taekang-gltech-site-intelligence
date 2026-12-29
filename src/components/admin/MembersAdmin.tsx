@@ -92,7 +92,7 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
     }
     toast.push({ tone: "ok", title: ok, desc: `${m.name} ${m.title}` });
     await load();
-    void liveFetch();
+    void liveFetch(true);
     return true;
   };
 
@@ -107,9 +107,9 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
   return (
     <div className="space-y-5">
     {/* 승인 대기가 있으면 가입 신청을 맨 위에 (알림·처리 대기의 #signups 바로 가기가 바로 보이게 · D-97 점검) */}
-    {signups.length > 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch())} />}
+    {signups.length > 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch(true))} />}
     <InviteCard db={db} approver={!!me.approver} />
-    {signups.length === 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch())} />}
+    {signups.length === 0 && <SignupsCard db={db} me={me} signups={signups} rejected={rejected} loaded={!!members} onApprove={setApproving} onDone={async () => (await load(), void liveFetch(true))} />}
     <Card data-testid="admin-members">
       <CardHeader
         title={members ? `사용자 ${people.filter((m) => m.active).length}명` : "사용자"}
@@ -245,7 +245,7 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
             if (issuedPw) remember(issuedPw);
             setEditing(null);
             await load();
-            void liveFetch();
+            void liveFetch(true);
           }}
         />
       )}
@@ -258,7 +258,7 @@ export function MembersAdmin({ db, me }: { db: DemoDB; me: Me }) {
           onDone={async () => {
             setApproving(null);
             await load();
-            void liveFetch();
+            void liveFetch(true);
           }}
         />
       )}

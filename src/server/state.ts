@@ -10,7 +10,7 @@ import type { DemoDB, DemoUser, RiskThresholds } from "@/lib/domain/types";
 import { DEFAULT_SETTINGS } from "@/lib/domain/types";
 import { createHash } from "node:crypto";
 import type { Tx } from "./sql";
-import { CommandError } from "@/lib/data/commands";
+import { CommandError, IDEMPOTENCY_KEEP } from "@/lib/data/commands";
 
 type Item = Record<string, unknown>;
 type KeyFn = (x: Item) => string;
@@ -285,7 +285,7 @@ export async function persistState(tx: Tx, companyId: string, prev: DemoDB | nul
         JSON.stringify(next.thresholds),
         JSON.stringify(next.settings ?? DEFAULT_SETTINGS),
         JSON.stringify(next.signalStates ?? {}),
-        JSON.stringify((next.idempotencyKeys ?? []).slice(-500)),
+        JSON.stringify((next.idempotencyKeys ?? []).slice(-IDEMPOTENCY_KEEP)),
       ],
     );
   }
