@@ -3,11 +3,12 @@ import { describe, expect, it } from "vitest";
 import { createSeed } from "@/lib/data/seed";
 import { editCostEntry, submitFieldReport, type FieldReportInput } from "@/lib/data/commands";
 import { reviewReport, supplementReport } from "@/lib/data/opsCommands";
-import { daysBetween, josa, parseKoreanWon, todayIso, wonBad, wonOf, wonSettled, wonTyping } from "@/lib/domain/format";
+import { daysBetween, josa, manToWon, manTyping, parseKoreanWon, todayIso, wonBad, wonOf, wonSettled, wonTyping } from "@/lib/domain/format";
 import { oddMoneyDate, oddMoneyDates } from "@/lib/domain/moneyDate";
 import { dailyLog } from "@/lib/domain/dailylog";
 import { moneyIntegrity } from "@/lib/domain/integrity";
 import { flowOrder, resumeStack, type Draft } from "@/components/easy/draft";
+import { easyWon } from "@/components/easy/words";
 import { monthClose } from "@/lib/domain/monthClose";
 import type { DemoDB } from "@/lib/domain/types";
 
@@ -228,5 +229,33 @@ describe("받침에 맞는 말", () => {
     expect(josa("서울", "으로", "로")).toBe("서울로");
     expect(josa("A동", "으로", "로")).toBe("A동으로");
     expect(josa("B2", "을", "를")).toBe("B2를");
+  });
+});
+
+describe("‘만 원’ 칸 (D-128)", () => {
+  const typed = (text: string, digits?: number) => [...text].reduce((v, c) => manTyping(v + c, digits), "");
+  it("점을 지우지 않는다 — ‘12.5’가 125만 원이 되던 것", () => {
+    expect(typed("12.5")).toBe("12.5");
+    expect(typed("8.55")).toBe("8.55");
+    expect(typed("8.5.5")).toBe("8.55");
+    expect(typed(".5")).toBe("0.5");
+    expect(typed("0012")).toBe("12");
+    expect(manTyping("1,234")).toBe("1234");
+  });
+  it("팀 단가 — ‘23.5’·‘23만5천’·‘235,000원’이 아닌 것까지 구별", () => {
+    expect(manToWon("23.5")).toBe(235_000);
+    expect(manToWon("23만5천")).toBe(235_000);
+    expect(manToWon("15.55")).toBe(155_500);
+    expect(manToWon("30")).toBe(300_000);
+    expect(manToWon("")).toBeNaN();
+    expect(manToWon("23a")).toBeNaN();
+  });
+  it("현장 화면의 금액 읽기 — 만 원이 안 되는 끝전도 말한다", () => {
+    expect(easyWon(125_000)).toBe("12만 5,000원");
+    expect(easyWon(120_000)).toBe("12만 원");
+    expect(easyWon(5_000)).toBe("5,000원");
+    expect(easyWon(100_005_000)).toBe("1억 5,000원");
+    expect(easyWon(123_450_000)).toBe("1억 2,345만 원");
+    expect(easyWon(0)).toBe("0원");
   });
 });

@@ -69,10 +69,13 @@ export function dueText(dueIso: string, today: string): { text: string; late: bo
 /** 만 원 단위 금액을 읽기 쉽게 — 30000000 → "3,000만 원", 3600000 → "360만 원", 1.2억 → "1억 2,000만 원" */
 export function easyWon(won: number): string {
   if (!Number.isFinite(won) || won <= 0) return "0원";
-  const man = Math.round(won / 10_000);
+  // 1만 원이 안 되는 끝전도 말한다 — 125,000원이 ‘13만 원’으로 보이던 것 (D-128)
+  const tail = Math.round(won) % 10_000;
+  const man = Math.floor(Math.round(won) / 10_000);
   const eok = Math.floor(man / 10_000);
   const rest = man % 10_000;
-  if (eok > 0) return rest > 0 ? `${eok}억 ${rest.toLocaleString("ko-KR")}만 원` : `${eok}억 원`;
-  if (man > 0) return `${man.toLocaleString("ko-KR")}만 원`;
+  const won4 = tail ? ` ${tail.toLocaleString("ko-KR")}원` : " 원";
+  if (eok > 0) return rest > 0 ? `${eok}억 ${rest.toLocaleString("ko-KR")}만${won4}` : `${eok}억${won4}`;
+  if (man > 0) return `${man.toLocaleString("ko-KR")}만${won4}`;
   return `${Math.round(won).toLocaleString("ko-KR")}원`;
 }

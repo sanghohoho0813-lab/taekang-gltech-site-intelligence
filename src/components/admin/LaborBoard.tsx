@@ -14,7 +14,7 @@ import { uid } from "@/lib/domain/ids";
 import { Modal } from "@/components/ui/Modal";
 import { shiftDate } from "@/lib/domain/attendance";
 import { closeSites, monthBounds, previousMonth } from "@/lib/domain/monthClose";
-import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtMan, manToWon, todayIso } from "@/lib/domain/format";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Badge, Button, Card, CardHeader, EmptyState, Notice, PageSkeleton, Segmented, cx, inputCls } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
@@ -111,7 +111,11 @@ function SiteLabor({ r }: { r: LaborSite }) {
     setBusy(true);
     try {
       const current = new Map((db.settings?.teamRates ?? []).map((t) => [t.team.toLowerCase(), t]));
-      for (const [team, v] of changed) current.set(team.toLowerCase(), { team, dayRate: Number(v.replace(/[^\d]/g, "")) * 10_000 });
+      for (const [team, v] of changed) {
+        const won = manToWon(v);
+        if (!Number.isFinite(won) || won < 10_000 || won > 2_000_000) throw new CommandError(`${team} 단가를 확인하세요 — 만 원 단위로 1~200 사이 (23만 5천 원이면 23.5)`);
+        current.set(team.toLowerCase(), { team, dayRate: won });
+      }
       await run("setCompanySettings", { teamRates: [...current.values()] });
       setEdit({});
       toast.push({ tone: "ok", title: "팀 단가를 저장했습니다" });
@@ -191,15 +195,16 @@ function SiteLabor({ r }: { r: LaborSite }) {
                       <span className="inline-flex flex-wrap items-center gap-1.5">
                         <span className="block w-20 shrink-0">
                           <input
-                            inputMode="numeric"
+                            inputMode="decimal"
                             aria-label={`${t.team} 단가 (만 원)`}
                             className={cx(inputCls, "num h-9 py-1 text-right")}
-                            value={edit[t.team] ?? String(Math.round(t.dayRate / 10_000))}
-                            onChange={(e) => setEdit({ ...edit, [t.team]: e.target.value.replace(/[^\d]/g, "").slice(0, 3) })}
+                            value={edit[t.team] ?? String(Math.round(t.dayRate / 100) / 100)}
+                            onChange={(e) => setEdit({ ...edit, [t.team]: e.target.value.slice(0, 12) })}
                             data-testid="labor-rate"
                           />
                         </span>
-                        {!t.rateSet && <Badge tone="warn">기본 일당</Badge>}
+                        {/* 고치는 중이면 원으로 읽어 준다 — ‘23.5’가 얼마로 저장되는지 (D-128) */}
+                        {edit[t.team]?.trim() ? <span className="text-[0.74rem] text-ink-3" data-testid="labor-rate-read">{Number.isFinite(manToWon(edit[t.team])) ? `${manToWon(edit[t.team]).toLocaleString("ko-KR")}원` : "숫자로"}</span> : !t.rateSet ? <Badge tone="warn">기본 일당</Badge> : t.dayRate >= 1_000_000 && <Badge tone="warn">단가가 맞나요?</Badge>}
                       </span>
                     </td>
                     <td className="num py-2 pr-3 font-bold" data-label="추정 인건비">{fmtMan(t.estimate)}</td>

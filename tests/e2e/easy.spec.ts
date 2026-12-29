@@ -674,6 +674,11 @@ test("적다 만 비용 (D-126): 처음 값 30만 원을 현장이 적은 것처
   await expect(page.getByTestId("easy-next")).toBeDisabled();
   await page.getByTestId("cost-half-go").click();
   await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "cost-amt");
+  // ‘12.5’만 원 = 125,000원 (D-128 · 점이 지워져 125만 원이 되지 않는다)
+  await page.getByTestId("labor-by-amount").click();
+  await page.getByTestId("cost-amount").pressSequentially("12.5");
+  await expect(page.getByTestId("cost-amount")).toHaveValue("12.5");
+  await expect(page.getByTestId("cost-readback")).toHaveText("12만 5,000원");
   await page.getByTestId("easy-next").click();
   await page.getByTestId("impact-within_forecast").click();
   await expect(page.getByTestId("easy-confirm")).toBeVisible();

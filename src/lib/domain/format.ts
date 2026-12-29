@@ -215,6 +215,20 @@ export function wonSettled(text: string): string {
   return Number.isFinite(n) ? n.toLocaleString("ko-KR") : text;
 }
 
+/** ‘만 원’ 칸에 치는 중인 글 (D-128) — 소수 둘째 자리까지. 점을 지우면 ‘12.5’가 125만 원이 된다 */
+export function manTyping(text: string, digits = 10): string {
+  const s = text.normalize("NFKC").replace(/[^\d.]/g, "");
+  const dot = s.indexOf(".");
+  const whole = (dot < 0 ? s : s.slice(0, dot)).slice(0, digits).replace(/^0+(?=\d)/, "");
+  return dot < 0 ? whole : `${whole || "0"}.${s.slice(dot + 1).replace(/\./g, "").slice(0, 2)}`;
+}
+
+/** ‘만 원’ 칸의 글 → 원. ‘23.5’ = 235,000원 · ‘23만5천’도 읽는다. 못 읽으면 NaN (D-128) */
+export function manToWon(text: string): number {
+  const s = text.normalize("NFKC").replace(/[,\s]/g, "");
+  return /^\d+(\.\d*)?$/.test(s) ? Math.round(Number(s) * 10_000) : parseKoreanWon(s);
+}
+
 /** 적긴 했는데 금액으로 읽을 수 없는 글 — 비워도 되는 칸에서 말없이 0원이 되지 않게 저장을 막는다 (D-126) */
 export const wonBad = (text: string): boolean => text.trim() !== "" && !Number.isFinite(parseKoreanWon(text));
 

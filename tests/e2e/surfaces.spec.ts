@@ -579,9 +579,13 @@ test("활동 이력: 설정 변경이 이력에 남고 종류·검색으로 찾�
   await freshStart(page, { role: "manager" });
   await page.goto("/labor");
   const team = page.locator('[data-testid="labor-site"][data-site="site-a"]').getByTestId("labor-team").first();
-  await team.getByTestId("labor-rate").fill("33");
+  // 일당 23만 5천 원 — 점이 지워지지 않고, 저장될 금액을 원으로 읽어 준다 (D-128)
+  await team.getByTestId("labor-rate").fill("");
+  await team.getByTestId("labor-rate").pressSequentially("23.5");
+  await expect(team.getByTestId("labor-rate-read")).toHaveText("235,000원");
   await page.locator('[data-testid="labor-site"][data-site="site-a"]').getByTestId("labor-rate-save").click();
   await expect(team).not.toContainText("기본 일당");
+  await expect(team.getByTestId("labor-rate")).toHaveValue("23.5");
   await page.goto("/audit");
   await expect(page.getByTestId("audit-row").first()).toBeVisible();
   await page.getByTestId("audit-type").selectOption("settings");

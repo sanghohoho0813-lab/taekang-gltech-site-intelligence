@@ -40,7 +40,7 @@ import { DEMO_SCENARIO } from "@/lib/data/demoScenario";
 import type { CostCategory, CostReason, GeoStamp, Site } from "@/lib/domain/types";
 import { geoText, judgeGeo, type GeoSample } from "@/lib/domain/geo";
 import { locateOnce } from "@/lib/geo/client";
-import { josa, todayIso } from "@/lib/domain/format";
+import { josa, manTyping, todayIso } from "@/lib/domain/format";
 import { shiftDate } from "@/lib/domain/attendance";
 import { siteTeams } from "@/lib/domain/labor";
 import { uid } from "@/lib/domain/ids";
@@ -76,7 +76,7 @@ const CAT_ICON: Record<CostCategory, React.ReactNode> = {
 
 function costWon(c: EasyCost): number {
   if (c.category === "labor" && c.byPeople) return Math.round(c.people * c.days * c.dayRate);
-  return Math.round(c.amountMan) * 10_000;
+  return Math.round(c.amountMan * 10_000);
 }
 
 const emptyDraft = (siteId: string): Draft => ({
@@ -129,6 +129,8 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
   const [rateOpen, setRateOpen] = useState(false);
   /** 1천만 원 넘는 금액을 ‘맞다’고 확인한 비용 (비용 key:금액) */
   const [bigOk, setBigOk] = useState("");
+  /** 금액 칸에 치는 중인 글 — ‘12.’처럼 아직 숫자가 덜 된 것 */
+  const [amtText, setAmtText] = useState("");
   // 보내는 곳 (위치 기록에 동의한 사람만, 확인 화면에서 1번)
   const consented = !!db && hasConsent(db, userId);
   const [geo, setGeo] = useState<{ sample?: GeoSample; noLocation?: GeoStamp["reason"] } | null>(null);
@@ -883,13 +885,15 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
               <div className="flex items-center gap-2 rounded-2xl border-2 border-line-strong bg-surface px-4 focus-within:border-active focus-within:ring-4 focus-within:ring-active/20">
                 <input
                   id="easy-amount"
-                  inputMode="numeric"
+                  inputMode="decimal"
                   autoComplete="off"
-                  value={editing.amountMan ? editing.amountMan.toLocaleString("ko-KR") : ""}
+                  value={amtText.includes(".") && Number(amtText) === editing.amountMan ? amtText : editing.amountMan ? editing.amountMan.toLocaleString("ko-KR", { maximumFractionDigits: 2 }) : ""}
                   onChange={(e) => {
                     // 원 단위로 넣은 큰 숫자도 잘리지 않게 받아서 아래에서 ‘원 단위로 고치기’를 제안한다 (7자리에서 잘려 엉뚱한 금액이 되던 문제 · D-67)
-                    const n = Number(e.target.value.replace(/[^\d]/g, "").slice(0, 10));
-                    setCost({ amountMan: Number.isFinite(n) ? n : 0 });
+                    // 점은 지우지 않는다 — ‘12.5’(12만 5천 원)가 125만 원이 되던 것 (D-128)
+                    const t = manTyping(e.target.value);
+                    setAmtText(t);
+                    setCost({ amountMan: Number(t) || 0 });
                   }}
                   className="num h-[4.2rem] min-w-0 flex-1 bg-transparent text-right text-[2rem] font-extrabold outline-none"
                   placeholder="0"
@@ -914,8 +918,8 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                   <p className="text-[1.12rem] font-bold">{overCap ? `${easyWon(won)} — 현장에서는 1건에 1억 원까지 넣을 수 있어요. 금액을 확인해 주세요.` : `${easyWon(won)}이 맞나요? 이 칸은 ‘만 원’ 단위예요.`}</p>
                   <div className="grid gap-2">
                     {editing.amountMan >= 10_000 && (
-                      <button type="button" onClick={() => setCost({ amountMan: Math.max(1, Math.round(editing.amountMan / 10_000)) })} className="press min-h-[3.4rem] rounded-full border-2 border-line-strong bg-surface text-[1.05rem] font-bold" data-testid="cost-big-fix">
-                        원 단위로 넣었어요 → {easyWon(Math.max(1, Math.round(editing.amountMan / 10_000)) * 10_000)}으로 고치기
+                      <button type="button" onClick={() => setCost({ amountMan: Math.round(editing.amountMan / 100) / 100 })} className="press min-h-[3.4rem] rounded-full border-2 border-line-strong bg-surface text-[1.05rem] font-bold" data-testid="cost-big-fix">
+                        원 단위로 넣었어요 → {easyWon(Math.round(editing.amountMan / 100) * 100)}으로 고치기
                       </button>
                     )}
                     {!overCap && (
