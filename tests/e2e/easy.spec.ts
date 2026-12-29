@@ -129,10 +129,30 @@ test("현장 직원 사진만 보내기 · 추가 비용만 알리기 · 쓰다 
   await page.goto("/field/report");
   await page.getByTestId("easy-site-site-a").click();
   await page.getByTestId("work-chip").nth(1).click();
-  await page.goto("/field");
-  await page.getByTestId("easy-go-report").click();
+  // 휴대폰을 함께 쓰는 다른 사람에게는 뜨지 않는다 (D-125)
+  const as = (role: string) => page.evaluate(([k, r]) => localStorage.setItem(k, JSON.stringify({ ...JSON.parse(localStorage.getItem(k)!), role: r })), [PREFS, role] as const);
+  await as("manager");
+  await page.goto("/field/report");
   await page.getByTestId("easy-site-site-a").click();
+  await expect(page.getByTestId("work-chip").first()).toBeVisible();
+  await expect(page.getByTestId("resume-yes")).toHaveCount(0);
+  await as("field");
+  // 첫 화면이 알려 주고, 이어 쓰면 멈춘 질문부터 — 묻지도 않은 문제·비용을 ‘없음’으로 보내지 않는다 (D-126)
+  await page.goto("/field");
+  await expect(page.getByTestId("easy-draft")).toContainText("이어 쓰기");
+  await page.getByTestId("easy-draft").click();
   await page.getByTestId("resume-yes").click();
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "work");
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("progress-same").click();
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "photo");
+  await page.goto("/field");
+  await page.getByTestId("easy-draft").click();
+  await page.getByTestId("resume-yes").click();
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "photo");
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("issue-no").click();
+  await page.getByTestId("cost-no").click();
   await expect(page.getByTestId("easy-confirm")).toBeVisible();
   await expect(page.getByTestId("confirm-work")).not.toContainText("작업을 넣어 주세요");
 
@@ -631,4 +651,71 @@ test("지시·확인 왕복 (계약 검수 S2·S3): 작업지시 접수·완료 
   const rv2 = page.getByTestId("rv-row").filter({ hasText: "보완 1회" });
   await rv2.getByTestId("rv-confirm").click();
   await expect(page.getByTestId("rv-row").filter({ hasText: "보완 1회" })).toHaveCount(0);
+});
+
+test("적다 만 비용 (D-126): 처음 값 30만 원을 현장이 적은 것처럼 보내지 않는다 — 마저 적거나 빼야 보낼 수 있다", async ({ page }) => {
+  await asField(page);
+  await page.goto("/field/report?site=site-a");
+  await page.getByTestId("work-chip").first().click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("progress-same").click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("issue-no").click();
+  await page.getByTestId("cost-yes").click();
+  await page.getByTestId("cost-cat-labor").click();
+  // 팀을 묻는 화면에서 앱을 닫았다가 다시 연다
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", /cost-(team|amt)/);
+  await page.reload();
+  await page.getByTestId("resume-yes").click();
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", /cost-(team|amt)/);
+  await page.getByRole("button", { name: "이전" }).click();
+  await page.getByTestId("cost-yes").click();
+  await expect(page.getByTestId("cost-half")).toContainText("적다가 멈췄어요");
+  await expect(page.getByTestId("easy-next")).toBeDisabled();
+  await page.getByTestId("cost-half-go").click();
+  await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "cost-amt");
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("impact-within_forecast").click();
+  await expect(page.getByTestId("easy-confirm")).toBeVisible();
+  await expect(page.getByTestId("cost-half")).toHaveCount(0);
+  await expect(page.getByTestId("submit-report")).toBeEnabled();
+  // 확인 화면에서 하나 더 넣다가 ‘이전’으로 돌아오면 막고, 빼면 보낼 수 있다
+  await page.getByTestId("confirm-cost-more").click();
+  await page.getByTestId("cost-cat-material").click();
+  await page.getByRole("button", { name: "이전" }).click();
+  await page.getByRole("button", { name: "이전" }).click();
+  await expect(page.getByTestId("cost-half")).toBeVisible();
+  await expect(page.getByTestId("submit-report")).toBeDisabled();
+  await page.getByTestId("cost-half-drop").click();
+  await expect(page.getByTestId("submit-report")).toBeEnabled();
+});
+
+test("비용마다 이유 (D-126): 예산 안에서 쓴 돈에는 ‘왜 더 들었나요’를 묻지 않고, 두 번째 비용은 따로 묻는다 · 본사 원가 수정에서 사유를 바로잡는다", async ({ page }) => {
+  await asField(page);
+  await page.goto("/field/report?site=site-a");
+  await page.getByTestId("work-chip").first().click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("progress-same").click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("issue-no").click();
+  await page.getByTestId("cost-yes").click();
+  await page.getByTestId("cost-cat-equipment").click();
+  await page.getByTestId("amt-plus-100").click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("impact-within_forecast").click();
+  await expect(page.getByTestId("easy-confirm")).toBeVisible();
+  await expect(page.getByTestId("confirm-costs")).not.toContainText("원래 계획");
+  await page.getByTestId("confirm-cost-more").click();
+  await page.getByTestId("cost-cat-material").click();
+  await page.getByTestId("amt-plus-100").click();
+  await page.getByTestId("easy-next").click();
+  await page.getByTestId("impact-additional").click();
+  await expect(page.getByTestId("easy-cost-reason")).toContainText("자재");
+  await page.getByTestId("reason-design_change").click();
+  await page.getByTestId("easy-next").click();
+  await expect(page.getByTestId("easy-confirm")).toBeVisible();
+  await page.getByTestId("submit-report").click();
+  await expect(page.getByTestId("report-done")).toBeVisible();
+  const made = await page.evaluate((k) => (JSON.parse(localStorage.getItem(k)!) as { costEntries: { category: string; forecastImpact: string; reason: string }[] }).costEntries.slice(-2).map((e) => `${e.category} ${e.forecastImpact} ${e.reason}`), DB);
+  expect(made).toEqual(["equipment within_forecast planned", "material additional design_change"]);
 });

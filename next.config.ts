@@ -35,6 +35,8 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // LIVE 모드 서버 DB 드라이버는 번들하지 않고 node_modules에서 그대로 불러온다 (PGlite WASM 포함)
   serverExternalPackages: ["@electric-sql/pglite", "postgres"],
+  // 운영판 화면에는 시연용 가상 자료와 저장 규칙을 싣지 않는다 — 운영에서는 서버의 일이다 (D-125). 서버 쪽은 그대로 쓴다
+  ...(process.env.NEXT_PUBLIC_DATA_MODE === "live" ? { turbopack: { resolveAlias: { "@/lib/data/demoEngine": { browser: "./src/lib/data/demoEngine.live.ts" } } } } : {}),
   async headers() {
     return [
       {

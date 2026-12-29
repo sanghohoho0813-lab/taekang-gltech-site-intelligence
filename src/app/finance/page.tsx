@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import { FilePlus2, FileSignature, TrendingUp, Wallet } from "lucide-react";
 import { useMe, useFinancials, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
@@ -13,7 +14,8 @@ import { CommandError } from "@/lib/data/commands";
 import { run } from "@/lib/data/store";
 import { siteFinancials } from "@/lib/domain/calc";
 import { receivableAging } from "@/lib/domain/risk";
-import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtPct, todayIso, wonOf } from "@/lib/domain/format";
+import { oddMoneyDate } from "@/lib/domain/moneyDate";
 import { uid } from "@/lib/domain/ids";
 import type { DemoDB } from "@/lib/domain/types";
 import { IS_LIVE } from "@/lib/mode";
@@ -266,15 +268,17 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
   const [due, setDue] = useState("");
   const [key] = useState(() => uid("idem"));
   const [err, setErr] = useState("");
+  const [busy, setBusy] = useState(false);
   const [fields, setFields] = useState<Record<string, string>>({});
   const [withheld, setWithheld] = useState<WithheldValue>(EMPTY_WITHHELD);
   // 통장에 들어온 금액(부가세 포함)으로 입금액 계산 (D-89 사용성 점검: 지체상금은 부가세가 없어 ÷1.1만 하면 틀림)
   const [bankOpen, setBankOpen] = useState(false);
   const [bankText, setBankText] = useState("");
-  const amount = Number(amountText.replace(/[^\d]/g, ""));
-  const bank = Number(bankText.replace(/[^\d]/g, ""));
-  const toCommas = (v: string) => (v.replace(/[^\d]/g, "") ? Number(v.replace(/[^\d]/g, "")).toLocaleString("ko-KR") : "");
+  const amount = wonOf(amountText);
+  const bank = wonOf(bankText);
   const f = siteFinancials(db, siteId);
+  const odd = oddMoneyDate(db, siteId, kind, date, todayIso());
+  const [dateOk, setDateOk] = useState("");
   const withheldErr = ["withheldAmount", "note", "deductionType", "dueDate"].some((k) => fields[k]);
   // 같은 현장·같은 날·같은 금액 기성이 이미 있으면 (두 번 넣기)
   const dupBill = kind === "billing" && amount > 0 ? db.billings.find((b) => b.siteId === siteId && b.billedDate === date && b.amount === amount) : undefined;
@@ -289,8 +293,11 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
           <Button onClick={onClose}>닫기</Button>
           <Button
             variant="cta"
-            disabled={kind === "payment" && withheldBlocked(withheld)}
+            loading={busy}
+            disabled={(kind === "payment" && withheldBlocked(withheld)) || (!!odd && dateOk !== date)}
             onClick={async () => {
+              if (busy) return;
+              setBusy(true);
               try {
                 const w = kind === "payment" ? withheldArgs(withheld) : undefined;
                 if (kind === "billing") await run("addBilling", { siteId, amount, billedDate: date, ...(due ? { dueDate: due } : {}), idempotencyKey: key });
@@ -300,6 +307,8 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
               } catch (e) {
                 setErr(e instanceof CommandError ? e.message : "실패");
                 setFields(e instanceof CommandError ? e.fieldErrors : {});
+              } finally {
+                setBusy(false);
               }
             }}
           >
@@ -321,10 +330,10 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
         <Field
           label={kind === "payment" ? "입금액 (원, 부가세 제외 환산)" : "기성 청구액 (원, 공급가액)"}
           htmlFor="m-amt"
-          error={withheldErr ? undefined : err}
+          error={withheldErr || fields.billedDate || fields.receivedDate ? undefined : err}
           hint={kind === "payment" ? `${amount ? `= ${fmtMan(amount)} · ` : ""}현재 미수금 ${fmtMan(f.outstanding)}${f.retention ? ` (그중 유보금 ${fmtMan(f.retention)})` : ""}` : amount ? `= ${fmtMan(amount)}` : undefined}
         >
-          <input id="m-amt" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(toCommas(e.target.value))} />
+          <WonInput id="m-amt" value={amountText} onText={setAmountText} />
         </Field>
         {kind === "payment" && (
           <div className="rounded-xl border border-line px-3.5 py-2.5" data-testid="pay-bank">
@@ -334,13 +343,13 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
             {bankOpen && (
               <div className="mt-2 space-y-2">
                 <Field label="통장 입금액 (원, 부가세 포함)" htmlFor="m-bank" hint={bank ? `= ${fmtMan(bank)}` : "발주처가 보낸 그대로"}>
-                  <input id="m-bank" inputMode="numeric" className={cx(inputCls, "num text-right")} value={bankText} onChange={(e) => setBankText(toCommas(e.target.value))} data-testid="pay-bank-amount" />
+                  <WonInput id="m-bank" value={bankText} onText={setBankText} data-testid="pay-bank-amount" />
                 </Field>
                 {bank > 0 && (
                   <p className="text-[0.8rem]" data-testid="pay-bank-result">
                     부가세 제외 입금액 <b className="num">{vatExcluded(bank, withheld).toLocaleString("ko-KR")}원</b>
-                    {withheld.kind === "deduction" && withheld.deductionType === "delay_penalty" && Number(withheld.amountText.replace(/[^\d]/g, "")) > 0
-                      ? ` — 지체상금 ${fmtMan(Number(withheld.amountText.replace(/[^\d]/g, "")))}은 부가세가 없어 따로 뺐습니다`
+                    {withheld.kind === "deduction" && withheld.deductionType === "delay_penalty" && wonOf(withheld.amountText) > 0
+                      ? ` — 지체상금 ${fmtMan(wonOf(withheld.amountText))}은 부가세가 없어 따로 뺐습니다`
                       : " = 통장 금액 ÷ 1.1"}
                     <Button size="sm" variant="soft" className="ml-2" onClick={() => setAmountText(vatExcluded(bank, withheld).toLocaleString("ko-KR"))} data-testid="pay-bank-apply">
                       입금액에 넣기
@@ -352,9 +361,26 @@ function MoneyFormModal({ db, kind, onClose }: { db: DemoDB; kind: "billing" | "
             )}
           </div>
         )}
-        <Field label={kind === "billing" ? "청구일" : "입금일"} htmlFor="m-date">
+        <Field label={kind === "billing" ? "청구일" : "입금일"} htmlFor="m-date" error={fields.billedDate ?? fields.receivedDate}>
           <input id="m-date" type="date" className={inputCls} value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
+        {odd && (
+          <div className="rounded-xl border border-warn/40 bg-warn-bg px-3.5 py-3 text-[0.86rem]" role="status" data-testid="odd-date">
+            <p className="font-bold">
+              {fmtDate(date)} — {odd.why}. 연도가 맞나요?
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+              {odd.fix && (
+                <Button size="sm" onClick={() => setDate(odd.fix!)} data-testid="odd-date-fix">
+                  {fmtDate(odd.fix)}로 고치기
+                </Button>
+              )}
+              <label className="inline-flex items-center gap-2 font-semibold">
+                <input type="checkbox" className="size-4" checked={dateOk === date} onChange={(e) => setDateOk(e.target.checked ? date : "")} data-testid="odd-date-ok" /> 이 날짜가 맞아요
+              </label>
+            </div>
+          </div>
+        )}
         {kind === "billing" && (
           <Field label="받기로 한 날 (선택)" htmlFor="m-due" error={fields.dueDate} hint="발주처와 정했으면 적으세요. 그날이 되면 ‘처리 대기’에 나옵니다">
             <input id="m-due" type="date" min={date} className={inputCls} value={due} onChange={(e) => setDue(e.target.value)} />

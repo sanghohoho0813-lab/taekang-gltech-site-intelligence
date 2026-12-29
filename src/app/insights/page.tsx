@@ -313,6 +313,7 @@ function PartnerInbox({ db }: { db: DemoDB }) {
 /** 근거에 쓴 자료 — 내부 표 이름 대신 업무 말 (D-66) */
 const DATA_LABEL: Record<string, string> = {
   change_orders: "변경공사",
+  "change_orders(approved)": "승인된 변경공사",
   cost_budgets: "실행예산",
   cost_entries: "원가 입력",
   cost_forecasts: "잔여예상원가",

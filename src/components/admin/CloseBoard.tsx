@@ -5,6 +5,7 @@
  * 리허설에서 10월 마감에 75~100분과 엑셀이 들던 일(현장별 이달 원가·이달 기성·노무 추정·퇴근 누락 날짜·남은 일)을 한곳에 모았다.
  * 숫자는 다른 화면과 같은 계산을 그대로 쓴다 (monthClose).
  */
+import { WonInput } from "@/components/ui/WonInput";
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, CircleCheck, Download, FileSpreadsheet, Printer } from "lucide-react";
@@ -601,13 +602,11 @@ function LaborSettleModal({ db, row, month, onClose }: { db: DemoDB; row: CloseL
                   </span>
                 </label>
                 <div className="w-40 shrink-0">
-                  <input
+                  <WonInput
                     id={`settle-team-${t.team}`}
-                    inputMode="numeric"
-                    className={cx(inputCls, "num text-right")}
                     value={teamAmt[t.team] ?? ""}
                     placeholder="0"
-                    onChange={(e) => setTeamAmt({ ...teamAmt, [t.team]: e.target.value })}
+                    onText={(v) => setTeamAmt({ ...teamAmt, [t.team]: v })}
                     data-testid="settle-team-amount"
                   />
                   {(teamAmt[t.team] ?? "").trim() && Number.isFinite(toWon(teamAmt[t.team])) && <span className="mt-0.5 block text-right text-[0.72rem] text-ink-3">= {fmtMan(toWon(teamAmt[t.team]))}</span>}

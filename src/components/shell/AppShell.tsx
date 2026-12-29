@@ -4,11 +4,13 @@ import Link from "next/link";
 import { helpPhoneOf } from "@/lib/domain/companyPhone";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ChevronRight, Lock, Menu, MoreHorizontal, Phone, X } from "lucide-react";
+import { ChevronRight, Lock, Menu, MoreHorizontal, Phone, WifiOff, X } from "lucide-react";
 import { NAV, bottomNavFor, canAccess, homeFor, menuGroupLabel, menuLayout, navFor, navLabel, type NavItem } from "@/lib/nav";
 import { useNavBadges } from "./navBadges";
 import { useNavFolds } from "./navFolds";
-import { useDb, usePrefs, useRole, currentUserId, setPrefs, type FontScale } from "@/lib/data/store";
+import { liveFetch, useDb, useLiveStatus, usePrefs, useRole, currentUserId, setPrefs, type FontScale } from "@/lib/data/store";
+import { hhmm } from "@/lib/domain/attendance";
+import { fmtDateTimeShort, todayIso } from "@/lib/domain/format";
 import { ROLE_LABEL } from "@/lib/domain/labels";
 import { NavIcon } from "@/components/ui/Icon";
 import { BriefText, BriefTextContext, Button, cx, DemoBadge, PageSkeleton } from "@/components/ui/primitives";
@@ -59,6 +61,7 @@ export function AppShell({ children, compactSidebar }: { children: ReactNode; co
 /** 인터넷이 끊기면 화면 맨 위에 알린다 — 끊긴 줄 모르고 계속 누르다 실패하던 문제 (D-67) */
 export function OfflineBanner() {
   const [offline, setOffline] = useState(false);
+  const { stale } = useLiveStatus();
   const toast = useToast();
   useEffect(() => {
     let was = !navigator.onLine;
@@ -77,6 +80,13 @@ export function OfflineBanner() {
       window.removeEventListener("offline", sync);
     };
   }, []);
+  // 휴대폰은 연결됐다고 하는데 서버까지 닿지 않는 때 — 보이는 숫자가 언제 것인지 알린다 (D-125)
+  if (!offline && stale)
+    return (
+      <div role="status" aria-live="polite" className="no-print border-b border-warn/40 bg-warn-bg px-4 py-2.5 text-center text-[0.95rem] font-bold text-ink" data-testid="stale-banner">
+        서버와 연결이 안 되고 있어요 — 지금 보이는 것은 {todayIso(new Date(stale)) === todayIso() ? hhmm(stale) : fmtDateTimeShort(stale)}에 확인한 자료예요. 연결되면 저절로 새로 보여요.
+      </div>
+    );
   if (!offline) return null;
   return (
     <div role="status" aria-live="polite" className="no-print border-b border-warn/40 bg-warn-bg px-4 py-2.5 text-center text-[0.95rem] font-bold text-ink" data-testid="offline-banner">
@@ -441,7 +451,7 @@ function AccessGate({ children }: { children: ReactNode }) {
   const router = useRouter();
   const db = useDb();
   // LIVE: 로그인 사용자를 확인하기 전에는 '권한 없음'을 띄우지 않는다
-  if (IS_LIVE && !db) return <PageSkeleton />;
+  if (IS_LIVE && !db) return <Waiting />;
   if (canAccess(role, pathname)) return <>{children}</>;
   const home = homeFor(role);
   // 역할 때문이 아니라 ‘실제 운영(LIVE)에서만 / 시연(DEMO)에서만’ 쓰는 화면이면 그렇게 알린다 (D-65)
@@ -492,6 +502,35 @@ function AccessGate({ children }: { children: ReactNode }) {
  * 메뉴 묶음 이름(현장 기록·분석·성과·관리·문서 — 본사의 자주 쓰는 메뉴는 없음 · D-104) → DEMO 표시(시연판에서만) → 화면별 추가 정보(eyebrow).
  * 화면마다 DEMO 표시를 제목 위·오른쪽·본문 등 제각각 두던 것을 여기 한 곳으로 모았다.
  */
+/** 회사 자료를 처음 받는 동안. 못 받았으면 회색 상자만 두지 않고 알린다 — 휴대폰에는 아무 말이 없었다 (D-125) */
+function Waiting() {
+  const { error } = useLiveStatus();
+  const [busy, setBusy] = useState(false);
+  if (!error) return <PageSkeleton />;
+  return (
+    <div className="mx-auto max-w-xl px-5 py-14 text-center" role="alert" data-testid="load-trouble">
+      <div className="mx-auto mb-4 grid size-14 place-items-center rounded-full bg-warn-bg text-warn">
+        <WifiOff size={28} aria-hidden />
+      </div>
+      <h1 className="text-[1.3rem] font-bold">아직 자료를 받지 못했어요</h1>
+      <p className="mx-auto mt-2 max-w-md text-[1rem] text-ink-2">{error} 이 화면을 켜 두면 저절로 다시 받아요.</p>
+      <Button
+        variant="cta"
+        size="lg"
+        className="mt-6"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          void liveFetch(true).finally(() => setBusy(false));
+        }}
+        data-testid="load-retry"
+      >
+        {busy ? "받는 중…" : "지금 다시 받기"}
+      </Button>
+    </div>
+  );
+}
+
 export function PageHeader({ eyebrow, title, sub, desc, right, className, group = true }: { eyebrow?: ReactNode; title: ReactNode; /** 제목 바로 아래 한 줄 (접지 않음) */ sub?: ReactNode; desc?: ReactNode; right?: ReactNode; className?: string; group?: boolean }) {
   const pathname = usePathname() ?? "";
   const role = useRole();

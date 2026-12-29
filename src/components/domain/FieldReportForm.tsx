@@ -2,17 +2,18 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import { Camera, CircleCheck, Plus, Trash2, Undo2, Wand2, X, CalendarDays } from "lucide-react";
 import { useDb, run } from "@/lib/data/store";
 import { useMe } from "@/lib/data/hooks";
 import { IS_LIVE } from "@/lib/mode";
 import { CommandError, submitFieldReport, type CostLineInput, type FieldReportResult } from "@/lib/data/commands";
-import { DEMO_SCENARIO } from "@/lib/data/seed";
+import { DEMO_SCENARIO } from "@/lib/data/demoScenario";
 import { TeamInput } from "./TeamInput";
 import { ClosedMonthHint } from "./ClosedMonthHint";
 import { CATEGORY_LABEL, COST_CATEGORIES, IMPACT_HELP, IMPACT_LABEL, REASON_LABEL } from "@/lib/domain/labels";
 import type { CostCategory, CostReason } from "@/lib/domain/types";
-import { fmtEok, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
+import { fmtEok, fmtMan, fmtPct, todayIso, parseKoreanWon } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { Button, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
 import { useToast } from "@/components/ui/Toast";
@@ -41,18 +42,12 @@ function qtyAmount(c: CostRow): number {
 
 const REASONS: CostReason[] = ["design_change", "price_increase", "quantity_increase", "rework", "schedule", "planned", "other"];
 
-function parseAmount(t: string): number {
-  const c = t.replace(/[^\d]/g, "");
-  return c ? Number(c) : NaN;
-}
-function withCommas(t: string) {
-  const c = t.replace(/[^\d]/g, "").replace(/^0+(?=\d)/, "");
-  return c ? Number(c).toLocaleString("ko-KR") : "";
-}
+const parseAmount = parseKoreanWon;
 
 const downscale = (f: File) => downscalePhoto(f);
 
-const DRAFT_KEY = "tk-site-intel:draft:";
+/** 임시저장 — 사람마다 따로 (D-125) */
+const draftKey = (userId: string, siteId: string) => `tk-site-intel:draft:${userId}:${siteId}`;
 
 export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fixedSiteId?: string; onClose?: () => void; inSheet?: boolean }) {
   const db = useDb();
@@ -91,7 +86,7 @@ export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fix
   useEffect(() => {
     if (!siteId) return;
     try {
-      const raw = localStorage.getItem(DRAFT_KEY + siteId);
+      const raw = localStorage.getItem(draftKey(userId, siteId));
       if (!raw) return;
       const d = JSON.parse(raw);
       setWorkDone(d.workDone ?? "");
@@ -104,7 +99,7 @@ export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fix
     } catch {
       // 무시
     }
-  }, [siteId]);
+  }, [siteId, userId]);
 
   const costLines: CostLineInput[] = costs.map((c) => {
     const team = (c.category === "labor" || c.category === "subcontract") && c.team?.trim() ? { team: c.team.trim() } : {};
@@ -178,7 +173,7 @@ export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fix
     try {
       const result = await run("submitFieldReport", input);
       try {
-        localStorage.removeItem(DRAFT_KEY + siteId);
+        localStorage.removeItem(draftKey(userId, siteId));
       } catch {
         // 무시
       }
@@ -214,7 +209,7 @@ export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fix
 
   const saveDraft = () => {
     try {
-      localStorage.setItem(DRAFT_KEY + siteId, JSON.stringify({ workDone, issues, tomorrowPlan, costs, reason, reasonNote }));
+      localStorage.setItem(draftKey(userId, siteId), JSON.stringify({ workDone, issues, tomorrowPlan, costs, reason, reasonNote }));
       toast.push({ tone: "ok", title: "임시저장했습니다", desc: "사진은 임시저장되지 않습니다. 보고 등록 전까지 손익에 반영되지 않습니다." });
     } catch {
       toast.push({ tone: "err", title: "임시저장 실패" });
@@ -449,25 +444,21 @@ export function FieldReportForm({ fixedSiteId, onClose, inSheet = false }: { fix
                           placeholder="공수"
                         />
                         <span className="text-ink-3">×</span>
-                        <input
-                          inputMode="numeric"
+                        <WonInput
                           aria-label={`비용 ${i + 1} 일당`}
                           value={c.dayRate ?? ""}
-                          onChange={(e) => setCosts((x) => x.map((r) => (r.key === c.key ? { ...r, dayRate: withCommas(e.target.value) } : r)))}
-                          className={cx(inputCls, "num text-right")}
+                          onText={(dayRate) => setCosts((x) => x.map((r) => (r.key === c.key ? { ...r, dayRate } : r)))}
                           placeholder="일당"
                         />
                       </div>
                     </Field>
                   ) : (
                     <Field label="금액 (원)" htmlFor={`c-amt-${i}`} error={errors[`costs.${i}.amount`]} hint={Number.isFinite(amt) && amt > 0 ? `= ${fmtMan(amt)}` : "예) 30,000,000"}>
-                      <input
+                      <WonInput
                         id={`c-amt-${i}`}
-                        inputMode="numeric"
-                        autoComplete="off"
                         value={c.amountText}
-                        onChange={(e) => setCosts((x) => x.map((r) => (r.key === c.key ? { ...r, amountText: withCommas(e.target.value) } : r)))}
-                        className={cx(inputCls, "num text-right font-semibold")}
+                        onText={(amountText) => setCosts((x) => x.map((r) => (r.key === c.key ? { ...r, amountText } : r)))}
+                        className="font-semibold"
                         placeholder="0"
                       />
                     </Field>

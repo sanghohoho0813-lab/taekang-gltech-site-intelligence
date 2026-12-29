@@ -17,7 +17,7 @@ import { hhmm, minutesOf } from "@/lib/domain/attendance";
 import { todayIso } from "@/lib/domain/format";
 import { consentNotice, currentTerms, hasConsent, locationPolicy } from "@/lib/domain/privacy";
 import { deviceId, locateOnce } from "@/lib/geo/client";
-import { decodeQrFromFile } from "@/lib/geo/qrClient";
+import { decodeQrFromFile, loadQrReader } from "@/lib/geo/qrClient";
 import { makeQrToken, parseQrText, qrWindow, QR_LABEL } from "@/lib/domain/qr";
 import { cx } from "@/components/ui/primitives";
 import { uid } from "@/lib/domain/ids";
@@ -93,6 +93,12 @@ export function EasyAttendance({ db, userId, sites, autoQr }: { db: DemoDB; user
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoQr, sites.length]);
 
+  // QR로 출근하는 회사면, 화면이 뜬 뒤에 읽는 부품을 미리 받아 둔다 — 찍었을 때 기다리지 않게
+  useEffect(() => {
+    if (!qrMode) return;
+    const t = window.setTimeout(() => void loadQrReader().catch(() => {}), 3000);
+    return () => window.clearTimeout(t);
+  }, [qrMode]);
   if (sites.length === 0) return null;
   // 오늘 아직 출근하지 않은 담당 현장 — 두 현장을 맡으면 A현장 퇴근 뒤 B현장 출근 (D-66)
   const avail = sites.filter((s) => !mine.some((r) => r.siteId === s.id));
@@ -224,8 +230,9 @@ export function EasyAttendance({ db, userId, sites, autoQr }: { db: DemoDB; user
     input.value = "";
     if (!f) return;
     setBusy(true);
-    const text = await decodeQrFromFile(f);
+    const text = await decodeQrFromFile(f).catch(() => undefined);
     setBusy(false);
+    if (text === undefined) return setErr("인터넷이 약해 QR을 읽을 준비를 못 했어요. 신호가 있는 곳에서 다시 찍어 주세요.");
     if (!text) return setErr("QR을 읽지 못했어요. 태블릿 가까이에서 QR 전체가 보이게 다시 찍어 주세요.");
     await startQr(text);
   };

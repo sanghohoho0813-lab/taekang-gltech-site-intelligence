@@ -10,7 +10,7 @@ import { useDb, useRole, setPrefs, usePrefs, isFrameContext, currentUserId, logo
 import { IS_LIVE } from "@/lib/mode";
 import { computeSignals } from "@/lib/domain/risk";
 import { ROLE_LABEL } from "@/lib/domain/labels";
-import { ROLE_DEFAULT_USER } from "@/lib/data/seed";
+import { ROLE_DEFAULT_USER } from "@/lib/data/demoScenario";
 import { cx, SeverityBadge } from "@/components/ui/primitives";
 import { fmtRelative } from "@/lib/domain/format";
 import type { RoleId } from "@/lib/domain/types";

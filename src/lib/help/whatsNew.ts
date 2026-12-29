@@ -13,6 +13,7 @@ export interface NewThing {
 }
 
 export const WHATS_NEW: NewThing[] = [
+  { on: "2026-12-30", title: "금액을 말하듯 적기", what: "기성·입금·변경공사·원가 칸에 ‘1억 2천만’, ‘420만’처럼 적어도 됩니다. 칸을 벗어나면 숫자로 바뀝니다.", href: "/finance" },
   { on: "2026-12-30", title: "하려는 일로 찾기", what: "맨 위 찾기에 ‘청구서’, ‘못 받은 돈’, ‘C현장 사진’처럼 적으면 그 화면으로 바로 갑니다. 휴대폰은 전체 메뉴 맨 위에 있습니다.", href: "/dashboard" },
   { on: "2026-12-30", title: "저장 공간 보기", what: "현장 사진이 쌓여 DB가 얼마나 찼는지, 지금 속도면 언제 찰지 보여 줍니다. 곧 차면 처리 대기에도 나옵니다.", href: "/data#storage", only: "live" },
   { on: "2026-12-30", title: "받아 둔 백업 확인", what: "내려받은 백업 파일을 고르면 정말 열리는지, 받은 뒤 새로 생긴 기록이 몇 건인지 알려 줍니다(대표).", href: "/data#backup-check", only: "live" },

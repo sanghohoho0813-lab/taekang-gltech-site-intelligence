@@ -13,6 +13,7 @@ let path = "/finance";
 let cookie = "";
 /** 답을 잠깐 붙잡아 두기 (순서가 뒤바뀌는 경우) */
 let hold: ((url: string) => Promise<void> | void) | null = null;
+let down = false;
 const calls: { url: string; status: number }[] = [];
 const loc = { get pathname() { return path; }, search: "", hash: "", replace: (u: string) => void went.push(u), assign: (u: string) => void went.push(u) };
 const { NextRequest } = await import("next/server");
@@ -25,9 +26,10 @@ const state = await import("@/app/api/state/route");
 const commands = await import("@/app/api/commands/route");
 // 시험용 DB는 창이 있으면 브라우저로 여기고 다르게 뜬다 — 먼저 연다
 await getDb();
-vi.stubGlobal("window", { addEventListener: () => {}, setInterval: () => 0, setTimeout: (f: () => void) => (f(), 0), location: loc, localStorage: { getItem: () => null, setItem: () => {} }, parent: null });
+vi.stubGlobal("window", { addEventListener: () => {}, setInterval: () => 0, setTimeout: (f: () => void, ms: number) => (ms === 1500 ? f() : undefined, 0), clearTimeout: () => {}, location: loc, localStorage: { getItem: () => null, setItem: () => {} }, parent: null });
 vi.stubGlobal("document", { visibilityState: "visible", addEventListener: () => {}, documentElement: { dataset: {}, style: { setProperty: () => {} } } });
 vi.stubGlobal("fetch", async (url: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}) => {
+  if (down) throw new TypeError("Failed to fetch");
   const req = new NextRequest(`https://t.test${url}`, { method: init.method ?? "GET", headers: { ...init.headers, cookie: `tk_session=${cookie}` }, body: init.body });
   const r = url.startsWith("/api/state") ? await state.GET(req) : await commands.POST(req);
   calls.push({ url, status: r.status });
@@ -143,6 +145,47 @@ describe("DB를 예전 시점으로 되돌린 뒤", () => {
     release();
     await again;
     expect(calls.length).toBe(n + 2);
+  });
+});
+
+describe("저장 단추를 두 번 누르면 (D-126)", () => {
+  it("한 번만 보내고 둘 다 같은 답을 받는다 · 끝난 뒤 같은 번호로 또 보내면 서버가 막는다", async () => {
+    cookie = ceo;
+    await store.liveFetch(true);
+    const site = store.getDb().sites[0].id;
+    const args = { siteId: site, amount: 1_000_000, billedDate: "2026-12-01", idempotencyKey: "twice-1" } as never;
+    const n = calls.length;
+    const before = store.getDb().billings.length;
+    const [a, b] = await Promise.all([store.run("addBilling", args), store.run("addBilling", args)]);
+    expect(calls.slice(n).filter((c) => c.url === "/api/commands")).toHaveLength(1);
+    expect(a).toBe(b);
+    expect(store.getDb().billings.length).toBe(before + 1);
+    await expect(store.run("addBilling", args)).rejects.toMatchObject({ code: "DUPLICATE" });
+  });
+  it("보내는 사이 금액을 고쳐 다시 누르면 — 고친 금액이 저장된 줄 알게 하지 않는다", async () => {
+    const site = store.getDb().sites[0].id;
+    const args = { siteId: site, amount: 1_000_000, billedDate: "2026-12-02", idempotencyKey: "twice-2" };
+    const before = store.getDb().billings.length;
+    const [a, b] = await Promise.allSettled([store.run("addBilling", args as never), store.run("addBilling", { ...args, amount: 10_000_000 } as never)]);
+    expect([a.status, b.status].sort()).toEqual(["fulfilled", "rejected"]);
+    expect((a.status === "rejected" ? a : (b as PromiseRejectedResult)).reason).toMatchObject({ code: "DUPLICATE" });
+    await store.liveFetch(true);
+    expect(store.getDb().billings.length).toBe(before + 1);
+  });
+});
+
+describe("서버까지 닿지 않을 때 (D-125)", () => {
+  it("한 번 놓친 것으로는 말하지 않고, 이어서 못 받으면 보이는 것이 언제 자료인지 알린다 · 다시 닿으면 사라진다", async () => {
+    await store.liveFetch();
+    down = true;
+    await store.liveFetch();
+    expect(store.liveState().stale).toBeNull();
+    await store.liveFetch();
+    expect(store.liveState()).toMatchObject({ error: expect.stringContaining("연결할 수 없습니다"), stale: expect.stringMatching(/^2/) });
+    expect(store.getDb().billings.length).toBeGreaterThan(0);
+    down = false;
+    await store.liveFetch();
+    expect(store.liveState()).toMatchObject({ error: null, stale: null });
   });
 });
 

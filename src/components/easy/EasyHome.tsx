@@ -4,7 +4,7 @@
 import Link from "next/link";
 import { helpPhoneOf } from "@/lib/domain/companyPhone";
 import { useEffect, useMemo, useState } from "react";
-import { Camera, CircleCheck, ClipboardPen, ListChecks, Phone, Receipt, Undo2, AlertCircle, Clock3, Users, Boxes } from "lucide-react";
+import { Camera, CircleCheck, ClipboardPen, ListChecks, Phone, Receipt, Undo2, AlertCircle, Clock3, Users, Boxes, PencilLine } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { run } from "@/lib/data/store";
 import { IS_LIVE } from "@/lib/mode";
@@ -19,6 +19,7 @@ import { OutboxTile } from "./Outbox";
 import { EasyAttendance, FixLink } from "./EasyAttendance";
 import { EASY_CATEGORY, easyDate, easyWon } from "./words";
 import { downscalePhoto } from "./photo";
+import { openDraft, type EasyMode } from "./draft";
 import { errorMessage } from "@/lib/data/commands";
 
 export function EasyHome() {
@@ -83,6 +84,11 @@ export function EasyHome() {
 
         <OutboxTile userId={userId} />
         <CorrectionNotice db={db} userId={userId} />
+        {/* 본사가 되물은 보고 — 버튼들 아래에 있어 첫 화면에서 안 보이던 것 (D-126) */}
+        {returned.length > 0 && (
+          <BigTile href="/my#my-reports" tone="warn" icon={<AlertCircle size={30} />} label={`보완 요청 ${returned.length}건`} sub={returned[0].review?.note ?? "본사가 보고 보완을 요청했어요"} testId="easy-go-returned" />
+        )}
+        <DraftTile userId={userId} sites={sites} />
 
         {sites.length > 0 && (
           <nav className="space-y-3" aria-label="할 일">
@@ -95,7 +101,7 @@ export function EasyHome() {
                 highlight={open.length > 0}
                 icon={<ListChecks size={26} />}
                 label={open.length ? `본사 요청 ${open.length}건` : "본사 요청"}
-                sub={open.length ? open[0].title : "지금은 요청이 없어요"}
+                sub={open.length ? open[0].title : returned.length ? "보완할 보고만 있어요" : "지금은 요청이 없어요"}
                 badge={open.length ? <span className="grid size-9 shrink-0 place-items-center rounded-full bg-err text-[1.05rem] font-extrabold text-white">{open.length}</span> : undefined}
                 testId="easy-go-actions"
               />
@@ -104,9 +110,6 @@ export function EasyHome() {
             </div>
             {/* 본사가 자재 품목을 정한 현장이 있을 때만 (D-62) */}
             {sites.some((s) => s.status === "active" && activeItems(db, s.id).length > 0) && <BigTile href="/field/material" icon={<Boxes size={30} />} label="자재 반입·설치 남기기" sub="들어온 수량 · 설치한 수량" testId="easy-go-material" />}
-            {returned.length > 0 && (
-              <BigTile href="/my#my-reports" tone="warn" icon={<AlertCircle size={30} />} label={`보완 요청 ${returned.length}건`} sub={returned[0].review?.note ?? "본사가 보고 보완을 요청했어요"} testId="easy-go-returned" />
-            )}
             {phone && <BigTile href={`tel:${phone.replace(/[^\d+]/g, "")}`} icon={<Phone size={30} />} label="본사에 전화하기" sub={`모르는 게 있으면 · ${phone}`} testId="easy-call" />}
             <PushNudge />
           </nav>
@@ -175,6 +178,11 @@ export function MyRecords({ db, userId, limit }: { db: DemoDB; userId: string; l
               </p>
               <p className="mt-1 line-clamp-2 text-[1.08rem] leading-relaxed text-ink">{r.workDone}</p>
               {r.review?.status === "confirmed" && <p className="mt-1 text-[1rem] font-bold text-ok">본사 확인함</p>}
+              {r.supplements?.map((s, i) => (
+                <p key={i} className="mt-1 text-[1rem] text-ink-2" data-testid="record-fixed">
+                  보완해서 보냄: <b className="text-ink">{s.text || "사진"}</b>
+                </p>
+              ))}
               {r.review?.status === "returned" && !voided && <Supplement reportId={r.id} note={r.review.note} />}
               {entries.length > 0 && (
                 <ul className="mt-2 space-y-1.5">
@@ -237,6 +245,24 @@ export function MyRecords({ db, userId, limit }: { db: DemoDB; userId: string; l
         })}
       </ul>
     </div>
+  );
+}
+
+/** 쓰다 만 보고 — 보고 화면에 들어가 현장을 골라야만 알 수 있던 것 (D-126) */
+function DraftTile({ userId, sites }: { userId: string; sites: { id: string; shortName: string }[] }) {
+  const [left, setLeft] = useState<{ siteId: string; mode: EasyMode } | null>(null);
+  useEffect(() => setLeft(openDraft(userId, sites.map((s) => s.id))), [userId, sites]);
+  const site = sites.find((s) => s.id === left?.siteId);
+  if (!left || !site) return null;
+  return (
+    <BigTile
+      href={`/field/report?site=${encodeURIComponent(site.id)}${left.mode === "full" ? "" : `&mode=${left.mode}`}`}
+      tone="warn"
+      icon={<PencilLine size={30} />}
+      label="쓰다 만 보고가 있어요"
+      sub={`${site.shortName} · 눌러서 이어 쓰기`}
+      testId="easy-draft"
+    />
   );
 }
 

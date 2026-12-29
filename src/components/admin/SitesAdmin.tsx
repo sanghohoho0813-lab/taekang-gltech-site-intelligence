@@ -2,11 +2,12 @@
 
 /** 운영 관리 · 현장 — 등록·수정(계약·실행예산·담당·공정 단계), 잔여예상원가 재추정, 공정률 */
 import { useMemo, useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import { Building2, Gauge, Pencil, Plus, Trash2, TrendingUp } from "lucide-react";
 import type { CostCategory, DemoDB, Site, SiteStatus } from "@/lib/domain/types";
 import { COST_CATEGORIES, CATEGORY_LABEL } from "@/lib/domain/labels";
 import { siteFinancials } from "@/lib/domain/calc";
-import { fmtDate, fmtEok, fmtMan, fmtPct, fmtPp, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtEok, fmtMan, fmtPct, fmtPp, todayIso, wonBad } from "@/lib/domain/format";
 import { stagesWeightedPct } from "@/lib/domain/schedule";
 import { monthsText, warrantyEnd } from "@/lib/domain/warranty";
 import { uid } from "@/lib/domain/ids";
@@ -198,7 +199,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
       footer={
         <>
           <Button onClick={onClose}>취소</Button>
-          <Button variant="cta" onClick={save} loading={busy} data-testid="site-save">
+          <Button variant="cta" onClick={save} loading={busy} disabled={wonBad(f.contract) || COST_CATEGORIES.some((c) => wonBad(budgets[c]))} data-testid="site-save">
             {site ? "저장" : "등록"}
           </Button>
         </>
@@ -411,7 +412,7 @@ export function ForecastModal({ db, site, onClose, closeout = false, suggest }: 
       footer={
         <>
           <Button onClick={onClose}>취소</Button>
-          <Button variant="cta" onClick={save} loading={busy} disabled={closeout && note.trim().length < 2} data-testid="forecast-save">
+          <Button variant="cta" onClick={save} loading={busy} disabled={(closeout && note.trim().length < 2) || COST_CATEGORIES.some((c) => wonBad(vals[c]))} data-testid="forecast-save">
             {closeout ? "원가 마감" : "저장"}
           </Button>
         </>
@@ -457,16 +458,7 @@ export function ForecastModal({ db, site, onClose, closeout = false, suggest }: 
                   <td className="py-2 pl-4 text-right num">{fmtMan(c.incurred)}</td>
                   <td className="py-2 pl-4 text-right num">{fmtMan(c.remaining)}</td>
                   <td className="py-2 pl-4">
-                    <input
-                      aria-label={`${CATEGORY_LABEL[c.category]} 새 잔여예상`}
-                      inputMode="numeric"
-                      className={cx(inputCls, "num text-right")}
-                      value={vals[c.category]}
-                      onChange={(e) => {
-                        const d = e.target.value.replace(/[^\d]/g, "");
-                        setVals({ ...vals, [c.category]: d ? Number(d).toLocaleString("ko-KR") : "" });
-                      }}
-                    />
+                    <WonInput aria-label={`${CATEGORY_LABEL[c.category]} 새 잔여예상`} value={vals[c.category]} onText={(v) => setVals({ ...vals, [c.category]: v })} />
                     {errors[`remaining.${c.category}`] && <p className="mt-1 text-[0.75rem] text-err">{errors[`remaining.${c.category}`]}</p>}
                   </td>
                 </tr>

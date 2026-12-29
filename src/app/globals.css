@@ -229,6 +229,10 @@ body {
 .anim-fade-up {
   animation: tk-fade-up 280ms ease-out backwards;
 }
+/* 기다림이 길어질 때만 보이는 글 — 금방 열리면 나타나지 않는다 */
+.anim-late {
+  animation: tk-fade-up 300ms ease-out 2500ms backwards;
+}
 .anim-pop {
   animation: tk-pop 200ms ease-out backwards;
 }

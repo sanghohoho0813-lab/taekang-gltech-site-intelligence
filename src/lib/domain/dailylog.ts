@@ -25,6 +25,8 @@ export interface DailyLog {
   crewTotal: number;
   staff: { name: string; title: string; inAt: string; outAt?: string; minutes: number | null }[];
   work: string[];
+  /** 본사가 되물어 현장이 고쳐 답한 것 (D-126) — 처음 적은 작업 내용이 틀렸을 수 있다 */
+  fixes: string[];
   stages: { name: string; from: number; to: number }[];
   issues: string[];
   plans: string[];
@@ -73,6 +75,7 @@ export function dailyLog(db: DemoDB, site: Site, date: string): DailyLog {
     );
   const doneToday = (db.workOrders ?? []).filter((w) => w.siteId === site.id && w.history.some((h) => h.to === "done" && kstDate(h.at) === date));
   const work = uniq([...reports.map((r) => r.workDone), ...doneToday.map((w) => `${w.title}${w.doneQty ? ` (${w.doneQty})` : ""} — 작업지시 완료`)]);
+  const fixes = uniq(reports.flatMap((r) => (r.supplements ?? []).filter((s) => s.text).map((s) => (s.ask ? `${s.ask} → ${s.text}` : s.text))));
   // 같은 단계가 하루에 여러 번 바뀌면 처음 → 마지막 · 현장 전체 공정률도 함께 (전체만 바뀐 날 공사일보가 비던 문제 · D-71 점검 반영)
   const byStage = new Map<string, { name: string; from: number; to: number }>();
   for (const r of reports)
@@ -115,6 +118,7 @@ export function dailyLog(db: DemoDB, site: Site, date: string): DailyLog {
     crewTotal: crew.reduce((a, c) => a + c.headcount, 0),
     staff,
     work,
+    fixes,
     stages: [...byStage.values()],
     issues: uniq(reports.map((r) => r.issues)),
     plans: uniq(reports.map((r) => r.tomorrowPlan)),

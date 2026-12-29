@@ -173,6 +173,8 @@ export interface CostLineInput {
   qty?: { manDays: number; dayRate: number };
   /** 어느 팀 몫인지 (D-81 · 노무비·외주비만) */
   team?: string;
+  /** 이 비용의 이유 (D-126) — 없으면 보고의 이유 */
+  reason?: CostReason;
 }
 
 /** 팀 이름 정리 (D-81) — 노무비·외주비에만, 40자까지. 비우면 없음 */
@@ -276,7 +278,10 @@ export function submitFieldReport(db0: DemoDB, input: FieldReportInput, ctx: Ctx
   });
   if ((input.stageProgress ?? []).length > 20) errors.stageProgress = "공정 단계가 너무 많습니다.";
   if (input.workOrderId && !(db0.workOrders ?? []).some((w) => w.id === input.workOrderId && w.siteId === input.siteId)) errors.workOrderId = "작업지시를 찾을 수 없습니다.";
-  if (costs.length > 0 && !input.reason) errors.reason = "비용 발생 사유를 선택해주세요.";
+  costs.forEach((c, i) => {
+    if (c.reason !== undefined && !(c.reason in REASON_LABEL)) errors[`costs.${i}.reason`] = "비용 발생 사유를 다시 골라 주세요.";
+  });
+  if (costs.some((c) => !c.reason) && !input.reason) errors.reason = "비용 발생 사유를 선택해주세요.";
   if ((input.photos ?? []).length > 3) errors.photos = "사진은 최대 3장";
   else if ((input.photos ?? []).some((p) => !p || !validPhoto(p.dataUrl) || (p.caption !== undefined && (typeof p.caption !== "string" || p.caption.length > 80)))) errors.photos = "사진 형식을 확인해 주세요 (JPEG·PNG·WEBP, 2.5MB 이하)";
   if (Object.keys(errors).length) throw new CommandError("입력값을 확인해주세요.", "VALIDATION", errors);
@@ -306,6 +311,8 @@ export function submitFieldReport(db0: DemoDB, input: FieldReportInput, ctx: Ctx
   const pendingReview = (db.settings?.costApproval ?? "immediate") === "review" && (input.source ?? "FIELD") === "FIELD";
   const entryIds: string[] = [];
   for (const c of costs) {
+    // 이유는 비용마다 (D-126) — 비용마다 묻지 않은 옛 화면·본사 PC 입력은 보고의 이유 하나를 함께 쓴다
+    const reason = c.reason ?? input.reason ?? "other";
     const entry: CostEntry = {
       id: uid("ce"),
       siteId: input.siteId,
@@ -313,8 +320,8 @@ export function submitFieldReport(db0: DemoDB, input: FieldReportInput, ctx: Ctx
       amount: c.amount,
       date: input.reportDate,
       forecastImpact: c.forecastImpact,
-      reason: input.reason ?? "other",
-      note: [c.note?.trim(), input.reasonNote?.trim()].filter(Boolean).join(" · ") || REASON_LABEL[input.reason ?? "other"],
+      reason,
+      note: [c.note?.trim(), input.reasonNote?.trim()].filter(Boolean).join(" · ") || REASON_LABEL[reason],
       source: input.source ?? "FIELD",
       reportId,
       createdBy: ctx.userId,
@@ -509,7 +516,7 @@ export function voidReport(db0: DemoDB, reportId: string, ctx: Ctx) {
 export function editCostEntry(
   db0: DemoDB,
   entryId: string,
-  patch: { amount: number; category: CostCategory; note: string; forecastImpact?: Exclude<ForecastImpact, "baseline">; team?: string | null; date?: string },
+  patch: { amount: number; category: CostCategory; note: string; forecastImpact?: Exclude<ForecastImpact, "baseline">; reason?: CostReason; team?: string | null; date?: string },
   ctx: Ctx,
 ) {
   const db = clone(db0);
@@ -519,6 +526,7 @@ export function editCostEntry(
   if (e.source === "SEED") throw new CommandError("시스템 시작 전 발생원가는 수정할 수 없습니다.", "STATE");
   validateAmount(patch.amount);
   if (!COST_CATEGORIES.includes(patch.category)) throw new CommandError("비용 항목을 선택해주세요.");
+  if (patch.reason !== undefined && !(patch.reason in REASON_LABEL)) throw new CommandError("비용 발생 사유를 다시 골라 주세요.", "VALIDATION", { reason: "사유 확인" });
   // 변경공사 근거 원가는 ‘추가 원가’로 남아야 한다 — 계획 안 집행으로 바꾸면 청구 근거가 흐려진다 (D-84 버그 배시)
   const claim = coByEntry(db0).get(e.id);
   if (claim && patch.forecastImpact !== undefined && patch.forecastImpact !== "additional") throw new CommandError(`변경공사 ‘${claim.title}’의 근거 원가는 ‘추가 원가’로 둡니다. 바꾸려면 변경공사를 먼저 정리하세요.`, "VALIDATION", { forecastImpact: "변경공사 근거" });
@@ -537,13 +545,14 @@ export function editCostEntry(
     if (!pastCalendarDate(newDate, ctx)) throw new CommandError("발생일을 확인해 주세요 (오늘 이후 날짜는 안 됩니다).", "VALIDATION", { date: "날짜 확인" });
   }
   const before = siteFinancials(db0, e.siteId);
-  e.editHistory = [...(e.editHistory ?? []), { at: nowIso(ctx), by: ctx.userId, before: { amount: e.amount, category: e.category, note: e.note, ...(e.team ? { team: e.team } : {}), ...(newDate ? { date: e.date } : {}) } }];
+  e.editHistory = [...(e.editHistory ?? []), { at: nowIso(ctx), by: ctx.userId, before: { amount: e.amount, category: e.category, note: e.note, ...(e.team ? { team: e.team } : {}), ...(newDate ? { date: e.date } : {}), ...(patch.reason && patch.reason !== e.reason ? { reason: e.reason } : {}) } }];
   const oldDate = e.date;
   if (newDate) e.date = newDate;
   e.amount = patch.amount;
   e.category = patch.category;
   e.note = patch.note.trim() || e.note;
   if (patch.forecastImpact) e.forecastImpact = patch.forecastImpact;
+  if (patch.reason) e.reason = patch.reason;
   // 팀 (D-81) — 보내면 바꾸고(null·빈 값이면 지움), 노무비·외주비가 아니게 되면 지운다
   // 노무 정산 건은 팀을 정산 창에서만 정한다
   if (e.settle) delete e.team;

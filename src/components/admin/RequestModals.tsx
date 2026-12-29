@@ -7,12 +7,13 @@
  * - PhotoStrip: 요청에 붙은 사진 줄 (누르면 크게)
  */
 import { useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import { Send } from "lucide-react";
 import { Button, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
 import { PARTNER_TYPE_LABEL } from "@/lib/domain/labels";
-import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtMan, todayIso, wonOf, wonBad } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { worksOnSite } from "@/lib/domain/types";
 import { errorMessage } from "@/lib/data/commands";
@@ -185,7 +186,7 @@ export function ReplyModal({ db, req, onClose, confirmDefault }: { db: DemoDB; r
   const [register, setRegister] = useState(req.type === "change_review");
   const [amountText, setAmountText] = useState("");
   const [err, setErr] = useState("");
-  const amount = Number(amountText.replace(/[^\d]/g, ""));
+  const amount = wonOf(amountText);
   return (
     <Modal
       open
@@ -206,7 +207,7 @@ export function ReplyModal({ db, req, onClose, confirmDefault }: { db: DemoDB; r
             variant="cta"
             icon={<Send size={16} />}
             data-testid="reply-confirm"
-            disabled={busy}
+            disabled={busy || (register && wonBad(amountText))}
             onClick={async () => {
               // 보내기 전에 빈칸부터 — 앞선 실패가 ‘검토 중’만 바꿔 두고 다음 보내기가 ‘이미 처리된 단계’로 막히던 문제 (D-68 점검 반영)
               if (!text.trim()) {
@@ -339,7 +340,7 @@ export function ReplyModal({ db, req, onClose, confirmDefault }: { db: DemoDB; r
             {register && (
               <div className="mt-2">
                 <Field label="예상 변경 금액 (원, 선택)" htmlFor="rp-amt" hint={amount ? `= ${fmtMan(amount)}` : "비워두면 등록하지 않음"}>
-                  <input id="rp-amt" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, "") ? Number(e.target.value.replace(/[^\d]/g, "")).toLocaleString("ko-KR") : "")} />
+                  <WonInput id="rp-amt" value={amountText} onText={setAmountText} />
                 </Field>
               </div>
             )}

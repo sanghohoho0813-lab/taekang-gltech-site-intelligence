@@ -8,7 +8,7 @@
  * 같은 달을 다시 올리면 앞 명세서로 넣은 노무비를 무효로 하고 새로 맞춘다. 취소하면 넣은 노무비를 무효로 하고, 명세서가 대신했던 노무 정산을 되살린다.
  */
 import type { CostEntry, DemoDB, LaborStatement, LaborStatementDraft, LaborStatementSite, PayCheck } from "@/lib/domain/types";
-import { fmtDate, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtMan, josa, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { laborEstimate } from "@/lib/domain/labor";
 import { cleanFileName, maskDigits } from "@/lib/domain/payroll";
@@ -216,7 +216,7 @@ export function importLaborStatement(db0: DemoDB, input: ImportLaborStatementInp
     if (!site) throw new CommandError(`‘${s.name}’에 연결한 현장을 찾을 수 없습니다. 현장을 다시 골라 주세요.`, "VALIDATION", { sites: s.code || s.name });
     if (linked.has(site.id)) throw new CommandError(`명세서의 두 현장을 같은 현장(${site.shortName})에 연결했습니다. 하나는 ‘현장에 넣지 않음’으로 두세요.`, "VALIDATION", { sites: s.code || s.name });
     linked.add(site.id);
-    if (s.apply && site.startDate > to) throw new CommandError(`${site.shortName}은 ${m}월에 아직 착공 전입니다. 연결한 현장을 확인해 주세요.`, "STATE", { sites: s.code || s.name });
+    if (s.apply && site.startDate > to) throw new CommandError(`${josa(site.shortName, "은", "는")} ${m}월에 아직 착공 전입니다. 연결한 현장을 확인해 주세요.`, "STATE", { sites: s.code || s.name });
   }
   const prev = activeStatement(db0, d.month);
   if (prev && input.replace !== true) throw new CommandError(`${m}월 명세서가 이미 있습니다 (${fmtDate(prev.at)} 올림). 바꾸려면 ‘새 명세서로 바꾸기’를 고르세요.`, "DUPLICATE");

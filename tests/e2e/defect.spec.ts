@@ -33,8 +33,21 @@ test("하자보수: 발주처 사진 첨부 → 본사 작업지시 → 현장 �
   await page.getByTestId("p-location").fill("3층 302호 거실 창");
   await page.getByTestId("p-photo").setInputFiles({ name: "leak.png", mimeType: "image/png", buffer: PNG });
   await expect(page.getByTestId("p-photos").locator("img")).toHaveCount(1);
+  // 보내기 전에 화면이 다시 열려도 적던 글이 남는다 — 사진은 다시 골라야 한다고 알린다 (D-127)
+  await page.reload();
+  await expect(page.getByTestId("p-type")).toHaveValue("defect");
+  await expect(page.locator("#p-title")).toHaveValue("3층 거실 창 누수");
+  await expect(page.locator("#p-desc")).toHaveValue("비 올 때 창틀 아래로 물이 샙니다.");
+  await expect(page.getByTestId("p-location")).toHaveValue("3층 302호 거실 창");
+  await expect(page.getByTestId("p-photos-again")).toContainText("사진 1장이 빠졌습니다");
+  await page.getByTestId("p-photo").setInputFiles({ name: "leak.png", mimeType: "image/png", buffer: PNG });
+  await expect(page.getByTestId("p-photos").locator("img")).toHaveCount(1);
+  await expect(page.getByTestId("p-photos-again")).toHaveCount(0);
   await page.getByTestId("partner-submit").click();
   await expect(page.getByTestId("partner-sent")).toBeVisible();
+  // 보낸 뒤에는 남지 않는다
+  await page.reload();
+  await expect(page.locator("#p-title")).toHaveValue("");
   const mine = page.getByTestId("partner-request-item").filter({ hasText: "3층 거실 창 누수" });
   await expect(mine).toHaveAttribute("data-type", "defect");
   await expect(mine.getByTestId("partner-request-location")).toContainText("3층 302호 거실 창");

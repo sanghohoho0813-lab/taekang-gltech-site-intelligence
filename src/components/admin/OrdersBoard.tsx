@@ -315,7 +315,7 @@ function Reports({ db }: { db: DemoDB }) {
         {r.issues && <p className="text-[0.82rem] text-warn">문제: {r.issues}</p>}
         {r.supplements?.map((s, i) => (
           <p key={i} className="text-[0.82rem] text-ink-2">
-            보완 ({hhmm(s.at)}): {s.text || "사진"}
+            {s.ask ? `“${s.ask}” → ` : ""}보완 ({hhmm(s.at)}): {s.text || "사진"}
           </p>
         ))}
         {costs.length > 0 && <p className="text-[0.82rem] text-ink-2">비용 {costs.length}건{canSeeMoney ? ` · ${fmtMan(costs.reduce((a, e) => a + e.amount, 0))}` : ""}</p>}

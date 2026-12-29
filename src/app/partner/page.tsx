@@ -221,7 +221,7 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
         {mySites.length > 1 && (
           <div className="flex flex-wrap gap-2" role="tablist" aria-label="현장 선택">
             {mySites.map((s) => (
-              <button key={s.id} type="button" role="tab" aria-selected={s.id === site.id} onClick={() => setSiteId(s.id)} className={cx("press rounded-full border px-3.5 py-1.5 text-[0.85rem] font-bold", s.id === site.id ? "border-active bg-active-soft text-theme-ink" : "border-line bg-surface text-ink-2")}>
+              <button key={s.id} type="button" role="tab" aria-selected={s.id === site.id} onClick={() => (setSiteId(s.id), setDraft(null))} className={cx("press rounded-full border px-3.5 py-1.5 text-[0.85rem] font-bold", s.id === site.id ? "border-active bg-active-soft text-theme-ink" : "border-line bg-surface text-ink-2")}>
                 {s.shortName}
               </button>
             ))}
@@ -279,10 +279,10 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
         <SiteUpdates db={db} siteId={site.id} preview={preview} />
 
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-          <RequestForm siteId={site.id} disabled={preview} draft={draft} warrantyState={warrantyStatus(site, todayIso()).state} />
+          <RequestForm key={site.id} siteId={site.id} keep={preview ? null : `tk-site-intel:partner-draft:${partner.id}:${site.id}`} disabled={preview} draft={draft?.siteId === site.id ? draft : null} warrantyState={warrantyStatus(site, todayIso()).state} />
           {/* min-w-0: 긴 버튼이 칸을 밀어 화면이 옆으로 밀리던 문제 (D-70 점검 반영) */}
           <div className="min-w-0 space-y-5">
-            <MyRequests db={db} requests={requests} preview={preview} onRedo={(r) => setDraft({ n: Date.now(), type: "defect", title: r.title.slice(0, 80), location: r.location ?? "", desc: "", reopenedFrom: r.id, fromTitle: r.title })} />
+            <MyRequests db={db} requests={requests} preview={preview} onRedo={(r) => setDraft({ n: Date.now(), siteId: r.siteId, type: "defect", title: r.title.slice(0, 80), location: r.location ?? "", desc: "", reopenedFrom: r.id, fromTitle: r.title })} />
             {IS_LIVE && !preview && <PushCard size="compact" audience="partner" />}
           </div>
         </div>
@@ -307,22 +307,61 @@ function PartnerPortal({ db, partner, sites: mySites, preview, mode = "account" 
   );
 }
 
-type Draft = { n: number; type: PartnerRequest["type"]; title: string; location: string; desc: string; reopenedFrom?: string; fromTitle?: string };
+type Draft = { n: number; siteId: string; type: PartnerRequest["type"]; title: string; location: string; desc: string; reopenedFrom?: string; fromTitle?: string };
 
-function RequestForm({ siteId, disabled, draft, warrantyState }: { siteId: string; disabled: boolean; draft: Draft | null; warrantyState?: string }) {
+/** 적던 요청 — 새로 고치거나 사진을 고르다 화면이 다시 열려도 남는다. 이 탭을 닫으면 없어지고, 사진은 담지 않는다 (D-127) */
+interface Typing {
+  type: PartnerRequest["type"];
+  title: string;
+  desc: string;
+  item: string;
+  qty: string;
+  date: string;
+  location: string;
+  key: string;
+  reopen: { id: string; title: string } | null;
+  photoCount: number;
+}
+const TYPES: PartnerRequest["type"][] = ["quote", "order", "change_review", "schedule", "defect", "other"];
+function readTyping(keep: string | null): Typing | null {
+  if (!keep || typeof window === "undefined") return null;
+  try {
+    const d = JSON.parse(sessionStorage.getItem(keep) ?? "null") as Partial<Typing> | null;
+    if (!d || !TYPES.includes(d.type!)) return null;
+    const t = (v: unknown) => (typeof v === "string" ? v : "");
+    return {
+      type: d.type!,
+      title: t(d.title),
+      desc: t(d.desc),
+      item: t(d.item),
+      qty: t(d.qty),
+      date: t(d.date) >= todayIso() ? t(d.date) : "",
+      location: t(d.location),
+      key: t(d.key) || uid("idem"),
+      reopen: d.reopen && typeof d.reopen.id === "string" ? { id: d.reopen.id, title: t(d.reopen.title) } : null,
+      photoCount: typeof d.photoCount === "number" ? d.photoCount : 0,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function RequestForm({ siteId, keep, disabled, draft, warrantyState }: { siteId: string; keep: string | null; disabled: boolean; draft: Draft | null; warrantyState?: string }) {
   const toast = useToast();
-  const [type, setType] = useState<PartnerRequest["type"]>("quote");
-  const [title, setTitle] = useState("");
-  const [desc, setDesc] = useState("");
-  const [item, setItem] = useState("");
-  const [qty, setQty] = useState("");
-  const [date, setDate] = useState("");
-  const [location, setLocation] = useState("");
+  // 이 칸은 자료를 받은 뒤 브라우저에서만 그려진다 — 처음부터 적던 글로 채워도 된다
+  const [was] = useState(() => readTyping(keep));
+  const [type, setType] = useState<PartnerRequest["type"]>(was?.type ?? "quote");
+  const [title, setTitle] = useState(was?.title ?? "");
+  const [desc, setDesc] = useState(was?.desc ?? "");
+  const [item, setItem] = useState(was?.item ?? "");
+  const [qty, setQty] = useState(was?.qty ?? "");
+  const [date, setDate] = useState(was?.date ?? "");
+  const [location, setLocation] = useState(was?.location ?? "");
   const [photos, setPhotos] = useState<string[]>([]);
   const [photoBusy, setPhotoBusy] = useState(false);
   const goods = type === "quote" || type === "order";
   const defect = type === "defect";
-  const [reopen, setReopen] = useState<{ id: string; title: string } | null>(null);
+  const [reopen, setReopen] = useState<{ id: string; title: string } | null>(was?.reopen ?? null);
   useEffect(() => {
     if (!draft) return;
     setSent(false);
@@ -338,9 +377,20 @@ function RequestForm({ siteId, disabled, draft, warrantyState }: { siteId: strin
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draft?.n]);
   const ph = PLACEHOLDER[type];
-  const [key, setKey] = useState(() => uid("idem"));
+  const [key, setKey] = useState(() => was?.key ?? uid("idem"));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [sent, setSent] = useState(false);
+  useEffect(() => {
+    if (!keep) return;
+    try {
+      const d: Typing = { type, title, desc, item, qty, date, location, key, reopen, photoCount: photos.length };
+      if (!sent && [title, desc, item, qty, location].some((v) => v.trim())) sessionStorage.setItem(keep, JSON.stringify(d));
+      else sessionStorage.removeItem(keep);
+    } catch {
+      // 저장 공간을 쓸 수 없는 브라우저 — 예전처럼 화면에만 있다
+    }
+  }, [keep, sent, type, title, desc, item, qty, date, location, key, reopen, photos.length]);
+  const lostPhotos = was?.photoCount ?? 0;
   return (
     <Card id="request" className="scroll-mt-4 lg:scroll-mt-40" data-testid="partner-form">
       <CardHeader title="요청하기" sub="전화 없이 요청을 남기면 태강지엘텍 본사 요청함에 바로 접수됩니다" />
@@ -435,6 +485,11 @@ function RequestForm({ siteId, disabled, draft, warrantyState }: { siteId: strin
           {defect && (
             <div data-testid="p-photos">
               <p className="mb-1.5 text-[0.85rem] font-bold text-ink">사진 (선택 · 3장까지)</p>
+              {lostPhotos > 0 && photos.length === 0 && (
+                <p className="mb-2 text-[0.8rem] font-semibold text-ink-2" data-testid="p-photos-again">
+                  화면을 다시 열어 사진 {lostPhotos}장이 빠졌습니다. 다시 골라 주세요.
+                </p>
+              )}
               <div className="flex flex-wrap gap-2">
                 {photos.map((p, i) => (
                   <span key={i} className="relative">

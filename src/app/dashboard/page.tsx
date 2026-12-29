@@ -7,6 +7,7 @@ import { useDb, useRole } from "@/lib/data/store";
 import { useFinancials, useMe, usePortfolio, useSignals, siteHealth, userLabel } from "@/lib/data/hooks";
 import { PageBody, PageHeader } from "@/components/shell/AppShell";
 import { Button, Card, CardHeader, CountUp, EmptyState, Fold, PageSkeleton, ProgressBar, SeverityBadge, cx, useOlder } from "@/components/ui/primitives";
+import { collectRows, collectSummary } from "@/lib/domain/collections";
 import { AiReadyButton, Freshness, HealthPill, MethodChip, ProgressRing, StatCard } from "@/components/domain/Widgets";
 import { BillingBars, MarginBars } from "@/components/domain/Charts";
 import { fmtEok, fmtMan, fmtPct, fmtPp, fmtRelative, todayIso } from "@/lib/domain/format";
@@ -93,6 +94,7 @@ function CeoDashboardBody({
   // 최근 것부터 (자료를 가져오거나 시연 데이터가 섞여도 순서가 맞게 · D-69 점검 반영)
   const recentReports = db.reports.filter((r) => r.status === "submitted" && !r.importBatchId).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 4);
   const longReceivable = signals.filter((s) => s.rule === "RECEIVABLE_OVERDUE").length;
+  const due = collectSummary(collectRows(db, todayIso()), todayIso());
 
   return (
     <PageBody>
@@ -148,10 +150,16 @@ function CeoDashboardBody({
             label="미수금"
             value={<CountUp value={total.outstanding} format={(v) => fmtEok(v)} />}
             fit={fmtEok(total.outstanding)}
-            sub={`확정 기성 − 수금 · ${longReceivable ? `장기 미수 ${longReceivable}개 현장` : "장기 미수 없음"}`}
+            sub={
+              // 받기로 한 날을 적어 두었으면 이달 들어올 돈부터 (D-126) — 날짜는 사람이 적은 것이고 어림이 아니다
+              due.late.n || due.thisMonth.n
+                ? [due.thisMonth.n ? `이달 받기로 한 돈 ${fmtEok(due.thisMonth.amount)}` : "", due.late.n ? `약속일 지남 ${fmtEok(due.late.amount)}` : "", longReceivable ? `장기 미수 ${longReceivable}개 현장` : ""].filter(Boolean).join(" · ")
+                : `확정 기성 − 수금 · ${longReceivable ? `장기 미수 ${longReceivable}개 현장` : "장기 미수 없음"}`
+            }
             icon={<Receipt size={20} />}
             group="growth"
-            href="/finance"
+            testId="kpi-outstanding"
+            href={due.late.n || due.thisMonth.n ? "/finance#collect" : "/finance"}
           />
           <StatCard label="위험 알림" value={`${signals.length}건`} sub={`규칙 기반 · 경고 ${high} · 주의 ${medium} · 확인 ${low}`} icon={<ShieldAlert size={20} />} group="ax" href="/insights" testId="kpi-risk" />
         </div>

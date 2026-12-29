@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { worksOnSite } from "@/lib/domain/types";
+import { WonInput } from "@/components/ui/WonInput";
 import { useState } from "react";
 import { CircleCheck, Play, Pause, UserPlus, MessageSquarePlus, BadgeCheck, Camera, Wand2, ChevronDown } from "lucide-react";
 import type { ActionItem, ActionStatus, DemoDB, RiskSignal } from "@/lib/domain/types";
 import { ACTION_STATUS_LABEL, CO_STATUS_LABEL, RULE_LABEL } from "@/lib/domain/labels";
 import { coByEntry } from "@/lib/domain/changeOrders";
-import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtPct, fmtRelative, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtEok, fmtMan, fmtPct, fmtRelative, todayIso, wonOf, wonBad } from "@/lib/domain/format";
 import { siteFinancials } from "@/lib/domain/calc";
 import { CommandError } from "@/lib/data/commands";
 import { run } from "@/lib/data/store";
@@ -140,7 +141,7 @@ export function CompleteModal({ db, action, open, onClose }: { db: DemoDB; actio
   const [confirm, setConfirm] = useState(role === "ceo" || role === "manager");
   const [key] = useState(() => uid("idem"));
   const [err, setErr] = useState("");
-  const amount = Number(amountText.replace(/[^\d]/g, ""));
+  const amount = wonOf(amountText);
   const f = siteFinancials(db, action.siteId);
   const demoResult = isClaim
     ? "원청에 서면 작업지시서 요청·수령, 회의록·변경 구간 사진·물량 산출서 정리 → 청구 가능 판단. 본사 공무에 내역단가 기준 변경견적 작성 요청."
@@ -160,6 +161,7 @@ export function CompleteModal({ db, action, open, onClose }: { db: DemoDB; actio
             variant="cta"
             icon={<CircleCheck size={17} />}
             data-testid="complete-confirm"
+            disabled={register && wonBad(amountText)}
             onClick={async () => {
               try {
                 const r = await run("completeAction", { actionId: action.id, input: { result, claimAmount: register ? amount : undefined, registerChangeOrder: register, confirm, idempotencyKey: key } });
@@ -202,7 +204,7 @@ export function CompleteModal({ db, action, open, onClose }: { db: DemoDB; actio
             {register && (
               <div className="mt-2.5">
                 <Field label="청구 검토 금액 — 직접비 기준 (원)" htmlFor="c-amt" hint={amount ? `= ${fmtMan(amount)} · 원인 원가 합계 ${fmtMan(causeSum)} · 실제 변경견적은 계약 내역단가 + 제경비·이윤으로 공무가 작성` : undefined}>
-                  <input id="c-amt" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(e.target.value.replace(/[^\d]/g, "") ? Number(e.target.value.replace(/[^\d]/g, "")).toLocaleString("ko-KR") : "")} />
+                  <WonInput id="c-amt" value={amountText} onText={setAmountText} />
                 </Field>
                 {amount > 0 && (
                   <p className="mt-1.5 text-[0.75rem] text-ink-3 num">

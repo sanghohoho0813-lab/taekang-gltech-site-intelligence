@@ -7,13 +7,11 @@
  */
 import { useSyncExternalStore } from "react";
 import type { DemoDB, RoleId } from "@/lib/domain/types";
-import { createSeed, ROLE_DEFAULT_USER } from "./seed";
+import { COMMANDS, applyIntakeRetention, applyLocationRetention, applyShareRetention, createSeed } from "@/lib/data/demoEngine";
+import { ROLE_DEFAULT_USER } from "./demoScenario";
 import { CommandError } from "./commands";
 import { HAVE_HEADER, ME_HEADER, applySync, haveOf, isSyncBody, type SyncSnap } from "./sync";
-import { COMMANDS, type CommandArgs, type CommandName, type CommandResult } from "./registry";
-import { applyLocationRetention } from "./privacyCommands";
-import { applyShareRetention } from "./shareCommands";
-import { applyIntakeRetention } from "./intakeCommands";
+import type { CommandArgs, CommandName, CommandResult } from "./registry";
 import { DEFAULT_THEME, type ThemeId } from "@/lib/theme/themes";
 import { IS_LIVE } from "@/lib/mode";
 
@@ -191,6 +189,12 @@ let liveDb: DemoDB | null = null;
 let liveRev = -1;
 let liveError: string | null = null;
 let liveSyncedAt: string | null = null;
+/** 이어서 몇 번 못 받았나 */
+let liveFails = 0;
+/** 두 번 넘게 못 받고 있으면 화면에 보이는 것이 언제 자료인지 (D-125) */
+let liveStale: string | null = null;
+/** 이만큼 기다려도 대답이 없으면 끊고 다시 묻는다 — 신호가 바뀐 휴대폰은 끊긴 줄 모르고 몇 분씩 기다린다. 받기 시작한 뒤에는 끊지 않는다 */
+const ANSWER_MS = 25_000;
 let inflight: Promise<void> | null = null;
 /** 이 자료를 누구에게, 어떤 권한으로 준 것인지 서버가 붙인 표시 (D-124) — 다음에 물을 때 함께 보낸다 */
 let liveWho: string | null = null;
@@ -296,34 +300,43 @@ function applyLive({ db, rev, snap, who }: LiveAnswer, asked: number) {
   liveWho = who;
   liveSnap = snap;
   liveError = null;
+  liveFails = 0;
+  liveStale = null;
   liveSyncedAt = new Date().toISOString();
   lastSavedAt = liveSyncedAt;
   emit();
 }
 
 /** again: 이미 받고 있으면 그것이 끝난 뒤 한 번 더 — 받고 있던 답은 방금 바뀐 것보다 먼저 만들어졌을 수 있다 */
+function liveFailed(message: string) {
+  liveError = message;
+  liveFails += 1;
+  liveStale = liveFails >= 2 ? liveSyncedAt : null;
+  emit();
+}
+
 export function liveFetch(again = false): Promise<void> {
   if (inflight) return again ? inflight.then(() => liveFetch()) : inflight;
   inflight = (async () => {
     try {
       const base = liveSnap;
       const asked = liveRev;
-      const r = await fetch(`/api/state${asked >= 0 ? `?rev=${asked}${liveWho ? `&who=${encodeURIComponent(liveWho)}` : ""}` : ""}`, { cache: "no-store", credentials: "same-origin", headers: syncOff ? {} : { [HAVE_HEADER]: haveOf(base) } });
+      const stop = typeof AbortController === "undefined" ? null : new AbortController();
+      const timer = window.setTimeout(() => stop?.abort(), ANSWER_MS);
+      const r = await fetch(`/api/state${asked >= 0 ? `?rev=${asked}${liveWho ? `&who=${encodeURIComponent(liveWho)}` : ""}` : ""}`, { cache: "no-store", credentials: "same-origin", headers: syncOff ? {} : { [HAVE_HEADER]: haveOf(base) }, signal: stop?.signal }).finally(() => window.clearTimeout(timer));
       if (r.status === 204) {
         liveSyncedAt = new Date().toISOString();
+        liveFails = 0;
         if (liveError) {
           liveError = null;
+          liveStale = null;
           emit();
         }
         return;
       }
       const body = await r.json().catch(() => null);
       if (handleAuth(r.status, body)) return;
-      if (!r.ok || !body?.db) {
-        liveError = body?.error ?? "서버에서 데이터를 받지 못했습니다.";
-        emit();
-        return;
-      }
+      if (!r.ok || !body?.db) return liveFailed(body?.error ?? "서버에서 데이터를 받지 못했습니다.");
       let next;
       try {
         next = readLive(body, base);
@@ -337,8 +350,7 @@ export function liveFetch(again = false): Promise<void> {
       if (liveDb && liveDb.me !== next.db.me) return switchPerson();
       applyLive(next, asked);
     } catch {
-      liveError = "서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요.";
-      emit();
+      liveFailed("서버에 연결할 수 없습니다. 인터넷 연결을 확인해주세요.");
     } finally {
       inflight = null;
     }
@@ -346,10 +358,14 @@ export function liveFetch(again = false): Promise<void> {
   return inflight;
 }
 
-export function useLiveStatus(): { syncedAt: string | null; error: string | null } {
+/** 서버와의 연결 상태 (화면 밖에서 볼 때) */
+export const liveState = () => ({ syncedAt: liveSyncedAt, error: liveError, stale: liveStale });
+
+export function useLiveStatus(): { syncedAt: string | null; error: string | null; stale: string | null } {
   const syncedAt = useSyncExternalStore(subscribe, () => liveSyncedAt, () => null);
   const error = useSyncExternalStore(subscribe, () => liveError, () => null);
-  return { syncedAt, error };
+  const stale = useSyncExternalStore(subscribe, () => liveStale, () => null);
+  return { syncedAt, error, stale };
 }
 
 export async function logout() {
@@ -491,7 +507,23 @@ export function dispatch<R>(fn: (db: DemoDB, ctx: { userId: string; now: Date })
  * DEMO: 브라우저에서 즉시 실행·저장. LIVE: 서버가 권한 확인 후 실행·저장하고 새 데이터를 돌려준다.
  * 실패하면 CommandError (fieldErrors 포함)를 던진다.
  */
-export async function run<N extends CommandName>(name: N, args: CommandArgs<N>): Promise<CommandResult<N>> {
+/** 지금 보내는 중인 저장 (저장 번호 → 보낸 내용과 답) */
+const sending = new Map<string, { args: unknown; answer: Promise<unknown> }>();
+
+/** 저장 단추를 두 번 누르면 같은 저장 번호로 두 번 간다 — 둘째는 첫째의 답을 함께 기다린다. 저장은 됐는데 ‘이미 저장된 요청’이라는 빨간 글이 뜨던 문제 (D-126) */
+export function run<N extends CommandName>(name: N, args: CommandArgs<N>): Promise<CommandResult<N>> {
+  const key = (args as { idempotencyKey?: unknown } | undefined)?.idempotencyKey;
+  if (!IS_LIVE || typeof key !== "string") return runOnce(name, args);
+  const id = `${name}:${key}`;
+  const before = sending.get(id);
+  // 내용까지 같을 때만 함께 기다린다 — 보내는 사이 금액을 고쳐 다시 누른 것은 따로 보내 서버가 ‘이미 저장됨’으로 알리게 (고친 금액이 저장된 줄 알게 되면 안 된다)
+  if (before) return JSON.stringify(before.args) === JSON.stringify(args) ? (before.answer as Promise<CommandResult<N>>) : runOnce(name, args);
+  const answer = runOnce(name, args).finally(() => sending.delete(id));
+  sending.set(id, { args, answer });
+  return answer;
+}
+
+async function runOnce<N extends CommandName>(name: N, args: CommandArgs<N>): Promise<CommandResult<N>> {
   if (!IS_LIVE) {
     const fn = COMMANDS[name] as unknown as (d: DemoDB, a: CommandArgs<N>, c: { userId: string; now: Date }) => { db: DemoDB; result: CommandResult<N> };
     // 하루 한 번 보관 기간이 지난 위치 좌표 정리 (서버와 같은 규칙 · D-43)

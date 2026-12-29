@@ -5,6 +5,7 @@
  * 저장 경로는 기존 현장 보고와 같다 (submitFieldReport 명령) → 본사 손익·위험 분석에 그대로 반영.
  * mode: full = 오늘 보고 / photo = 사진만 보내기 / cost = 추가 비용만 알리기
  */
+import { draftKey, firstStep, flowOrder, halfCost, hasContent, readDraft, resumeStack, type Draft, type EasyCost, type EasyMode, type StepId } from "./draft";
 import { FIELD_COST_MAX } from "@/lib/domain/limits";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -35,11 +36,11 @@ import { useMe } from "@/lib/data/hooks";
 import { IS_LIVE } from "@/lib/mode";
 import { outboxAdd } from "@/lib/browser/outbox";
 import { CommandError, type CostLineInput, errorMessage } from "@/lib/data/commands";
-import { DEMO_SCENARIO } from "@/lib/data/seed";
+import { DEMO_SCENARIO } from "@/lib/data/demoScenario";
 import type { CostCategory, CostReason, GeoStamp, Site } from "@/lib/domain/types";
 import { geoText, judgeGeo, type GeoSample } from "@/lib/domain/geo";
 import { locateOnce } from "@/lib/geo/client";
-import { todayIso } from "@/lib/domain/format";
+import { josa, todayIso } from "@/lib/domain/format";
 import { shiftDate } from "@/lib/domain/attendance";
 import { siteTeams } from "@/lib/domain/labor";
 import { uid } from "@/lib/domain/ids";
@@ -48,45 +49,6 @@ import { BigNumber, Chip, Choice, EasyBar, EasyPageHead, EasyQuestion, SectionBa
 import { DEFAULT_WORK, EASY_CATEGORY, EASY_CATEGORY_ORDER, EASY_REASON, EASY_REASON_ORDER, ISSUE_CHIPS, NO_WORK, easyDate, easyWon } from "./words";
 import { downscalePhoto } from "./photo";
 import { hasConsent } from "@/lib/domain/privacy";
-
-export type EasyMode = "full" | "photo" | "cost";
-
-type Impact = "additional" | "within_forecast" | "unknown";
-interface EasyCost {
-  key: string;
-  category: CostCategory;
-  /** 금액 (만 원) — 사람 수 × 일 수로 넣지 않을 때 */
-  amountMan: number;
-  /** 인건비를 사람 수 × 일 수로 계산 */
-  byPeople: boolean;
-  people: number;
-  days: number;
-  /** 1인 하루 일당 (원) */
-  dayRate: number;
-  impact: Impact | "";
-  /** 어느 팀 몫 (D-81 · 인건비·외주비) — 비우면 모름·여러 팀 */
-  team?: string;
-}
-
-interface Draft {
-  siteId: string;
-  reportDate: string;
-  work: string[];
-  workText: string;
-  progress: number | null;
-  /** 공정 단계별 새 진척 (단계 id → %) — 오늘 작업한 단계만 */
-  stages?: Record<string, number>;
-  /** 관련 본사 작업지시 */
-  workOrderId?: string;
-  issueYes: boolean | null;
-  issueChips: string[];
-  issueText: string;
-  costYes: boolean | null;
-  costs: EasyCost[];
-  reason: CostReason | "";
-}
-
-type StepId = "site" | "work" | "progress" | "photo" | "issue" | "cost" | "cost-cat" | "cost-team" | "cost-amt" | "cost-kind" | "cost-list" | "cost-reason" | "confirm";
 
 const SECTION_OF: Record<StepId, string> = {
   site: "현장",
@@ -112,8 +74,6 @@ const CAT_ICON: Record<CostCategory, React.ReactNode> = {
   overhead: <Receipt size={26} />,
 };
 
-const DRAFT_KEY = "tk-site-intel:easy-draft:";
-
 function costWon(c: EasyCost): number {
   if (c.category === "labor" && c.byPeople) return Math.round(c.people * c.days * c.dayRate);
   return Math.round(c.amountMan) * 10_000;
@@ -133,10 +93,6 @@ const emptyDraft = (siteId: string): Draft => ({
   costs: [],
   reason: "",
 });
-
-function hasContent(d: Draft) {
-  return d.work.length > 0 || !!d.workText.trim() || d.issueYes !== null || d.costs.length > 0 || d.progress !== null;
-}
 
 export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = false, onExit }: { siteId?: string; mode?: EasyMode; embedded?: boolean; onExit?: () => void }) {
   const { db, role, userId } = useMe();
@@ -178,6 +134,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
   const [geo, setGeo] = useState<{ sample?: GeoSample; noLocation?: GeoStamp["reason"] } | null>(null);
   const topRef = useRef<HTMLDivElement>(null);
   const rawStep = stack[stack.length - 1];
+  const reached: StepId = stack.includes("confirm") ? "confirm" : rawStep;
 
   // 담당 현장을 늦게 받는 경우 (LIVE 첫 로딩)
   useEffect(() => {
@@ -190,27 +147,22 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
   // 쓰던 보고 이어서 쓰기
   useEffect(() => {
     if (!d.siteId) return;
-    try {
-      const raw = localStorage.getItem(DRAFT_KEY + d.siteId + ":" + mode);
-      if (!raw) return;
-      const saved = JSON.parse(raw) as Draft;
-      if (hasContent(saved)) setResume(saved);
-    } catch {
-      // 무시
-    }
+    const saved = readDraft(userId, d.siteId, mode);
+    if (saved) setResume(saved);
     // 현장이 정해졌을 때 한 번만
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [d.siteId]);
 
   // 바뀔 때마다 휴대폰에 임시 저장 (사진 제외)
   useEffect(() => {
-    if (!d.siteId || done || !hasContent(d)) return;
+    // 이어 쓸지 묻는 동안은 덮어쓰지 않는다
+    if (!d.siteId || done || resume || !hasContent(d)) return;
     try {
-      localStorage.setItem(DRAFT_KEY + d.siteId + ":" + mode, JSON.stringify(d));
+      localStorage.setItem(draftKey(userId, d.siteId, mode), JSON.stringify({ ...d, at: reached }));
     } catch {
       // 저장 공간이 없으면 무시
     }
-  }, [d, mode, done]);
+  }, [d, mode, done, userId, resume, reached]);
 
   // 인터넷이 다시 연결되면 자동으로 한 번 더 보내기
   const retryRef = useRef<() => void>(() => {});
@@ -246,7 +198,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
   const teamsHere = site ? siteTeams(db, site.id) : [];
   const teamsFor = (cat: CostCategory) => (cat === "labor" ? teamsHere : cat === "subcontract" ? teamsHere.filter((t) => t.kind === "subcontract") : []);
   // 고치던 비용을 뺀 뒤 '이전'으로 돌아온 경우 → 비용 목록을 보여준다
-  const step: StepId = (rawStep === "cost-team" || rawStep === "cost-amt" || rawStep === "cost-kind") && !editing ? "cost-list" : rawStep;
+  const step: StepId = (rawStep === "cost-team" || rawStep === "cost-amt" || rawStep === "cost-kind" || rawStep === "cost-reason") && !editing ? "cost-list" : rawStep;
   const set = (patch: Partial<Draft>) => setD((x) => ({ ...x, ...patch }));
   const setCost = (patch: Partial<EasyCost>) => setD((x) => ({ ...x, costs: x.costs.map((c) => (c.key === editingKey ? { ...c, ...patch } : c)) }));
 
@@ -271,6 +223,10 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
     }
     go(next);
   };
+  /** 비용 하나를 다 적었을 때. 비용이 하나면 목록 화면을 건너뛴다 — 확인 화면에서 ‘비용 하나 더’를 누를 수 있다 (D-66: 7화면 → 5화면) */
+  const afterCost = () => (d.costs.length <= 1 ? proceed("confirm") : go("cost-list"));
+  /** 이유를 고르지 않아도 보낼 수 있다 (‘기타’) */
+  const reasonOf = (c: EasyCost): CostReason => c.reason ?? (d.reason || "other");
   const edit = (target: StepId) => {
     setReturnToConfirm(true);
     go(target);
@@ -293,13 +249,15 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
         ? "추가 비용 보고"
         : [...(linkedOrder ? [`지시: ${linkedOrder.title}`] : []), ...d.work, d.workText.trim()].filter(Boolean).join(", ");
   const issues = d.issueYes ? [...d.issueChips, d.issueText.trim()].filter(Boolean).join(", ") : "";
+  const half = halfCost(d);
   const costLines: CostLineInput[] = d.costs
-    .filter((c) => costWon(c) > 0)
+    .filter((c) => c.impact !== "" && costWon(c) > 0)
     .map((c) => ({
       category: c.category,
       amount: costWon(c),
       forecastImpact: c.impact === "within_forecast" ? "within_forecast" : "additional",
-      note: c.category === "labor" && c.byPeople ? `${c.people}명 × ${c.days}일 (현장 보고)` : "현장 보고",
+      reason: reasonOf(c),
+      note: `${c.category === "labor" && c.byPeople ? `${c.people}명 × ${c.days}일 (현장 보고)` : "현장 보고"}${c.impact === "unknown" ? " · 예산 포함 여부: 현장에서 모름 — 본사 확인 필요" : ""}`,
       ...(c.category === "labor" && c.byPeople ? { qty: { manDays: Math.round(c.people * c.days * 100) / 100, dayRate: c.dayRate } } : {}),
       ...((c.category === "labor" || c.category === "subcontract") && c.team ? { team: c.team } : {}),
     }));
@@ -323,8 +281,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
         issues,
         photos: photos.map((p) => ({ dataUrl: p })),
         costs: costLines,
-        reason: costLines.length ? d.reason || "other" : undefined,
-        reasonNote: unknownImpact ? "예산 포함 여부: 현장에서 모름 — 본사 확인 필요" : "",
+        reason: costLines[0]?.reason,
         source: "FIELD" as const,
         ...(mode === "photo" || mode === "cost" ? { kind: mode } : {}),
         ...(d.workOrderId && linkedOrder ? { workOrderId: d.workOrderId } : {}),
@@ -362,7 +319,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
 
   const clearDraft = () => {
     try {
-      localStorage.removeItem(DRAFT_KEY + d.siteId + ":" + mode);
+      localStorage.removeItem(draftKey(userId, d.siteId, mode));
     } catch {
       // 무시
     }
@@ -388,7 +345,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
       issueYes: true,
       issueText: DEMO_SCENARIO.issues,
       costYes: true,
-      costs: DEMO_SCENARIO.costs.map((c) => ({ key: uid("c"), category: c.category, amountMan: c.amount / 10_000, byPeople: false, people: 1, days: 1, dayRate: settings?.laborDayRate ?? 300_000, impact: "additional" as const })),
+      costs: DEMO_SCENARIO.costs.map((c) => ({ key: uid("c"), category: c.category, amountMan: c.amount / 10_000, byPeople: false, people: 1, days: 1, dayRate: settings?.laborDayRate ?? 300_000, reason: DEMO_SCENARIO.reason, impact: "additional" as const })),
       reason: DEMO_SCENARIO.reason,
     });
     setStack(["confirm"]);
@@ -420,6 +377,29 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
     }
   };
 
+  /** 적다 만 비용 — 처음 값(1명 × 1일)을 현장이 적은 돈처럼 보내지 않게, 마저 적거나 빼야 보낼 수 있다 (D-126) */
+  const halfBox = half && (
+    <div className="rounded-2xl border-2 border-warn/50 bg-warn-bg p-4" role="alert" data-testid="cost-half">
+      <p className="text-[1.12rem] font-bold">{EASY_CATEGORY[half.category].label} 비용을 적다가 멈췄어요.</p>
+      <div className="mt-3 grid grid-cols-2 gap-2.5">
+        <button type="button" onClick={() => set({ costs: d.costs.filter((x) => x.key !== half.key), costYes: d.costs.length > 1 })} className="press h-[3.6rem] rounded-full border-2 border-line-strong bg-surface text-[1.1rem] font-bold" data-testid="cost-half-drop">
+          빼기
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setEditingKey(half.key);
+            if (rawStep === "confirm") setReturnToConfirm(true);
+            go("cost-amt");
+          }}
+          className="press h-[3.6rem] rounded-full bg-cta text-[1.1rem] font-bold text-cta-text"
+          data-testid="cost-half-go"
+        >
+          이어서 적기
+        </button>
+      </div>
+    </div>
+  );
   const bar = (p: Parameters<typeof EasyBar>[0]) => <EasyBar embedded={embedded} {...p} />;
 
   // ───────── 보낸 뒤 ─────────
@@ -509,7 +489,9 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
               onClick={() => {
                 setD(resume);
                 setResume(null);
-                setStack([firstStep(mode, false), "confirm"]);
+                setStack(resumeStack(resume, mode, canProgress));
+                setEditingKey(halfCost(resume)?.key ?? null);
+                setReturnToConfirm(!!halfCost(resume) && resume.at === "confirm");
               }}
               testId="resume-yes"
             />
@@ -589,7 +571,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                     // (앞 현장 답이 새 현장 보고에 섞여 들어가던 문제 · D-65 점검 반영)
                     if (d.siteId) {
                       try {
-                        localStorage.removeItem(DRAFT_KEY + d.siteId + ":" + mode);
+                        localStorage.removeItem(draftKey(userId, d.siteId, mode));
                       } catch {
                         // 무시
                       }
@@ -991,12 +973,13 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                 sub={sub}
                 selected={editing.impact === v}
                 onClick={() => {
-                  setCost({ impact: v });
-                  // 비용이 하나면 목록 화면을 건너뛴다 — 확인 화면에서 ‘비용 하나 더’를 누를 수 있다 (D-66: 7화면 → 5화면)
-                  if (d.costs.length <= 1) {
-                    if (d.reason && returnToConfirm) proceed("confirm");
-                    else go("cost-reason");
-                  } else go("cost-list");
+                  // 예산 안에서 쓴 돈에 ‘왜 돈이 더 들었나요?’라고 묻지 않는다. 이유는 비용마다 — 두 번째 비용에 첫 비용의 이유가 붙던 문제 (D-126)
+                  if (v !== "within_forecast") {
+                    setCost({ impact: v });
+                    return go("cost-reason");
+                  }
+                  setCost({ impact: v, reason: "planned" });
+                  afterCost();
                 }}
                 testId={`impact-${v}`}
               />
@@ -1011,7 +994,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
       body = (
         <EasyQuestion title="넣은 비용을 확인하세요" help="더 있으면 ‘비용 하나 더’를 누르세요." testId="easy-cost-list">
           <ul className="space-y-2.5">
-            {d.costs.map((c, i) => (
+            {d.costs.filter((c) => c.impact !== "").map((c, i) => (
               <li key={c.key} className="flex items-center gap-3 rounded-2xl border-2 border-line bg-surface p-3.5" data-testid={`easy-cost-row-${i}`}>
                 <span className="grid size-11 shrink-0 place-items-center rounded-xl bg-surface-3 text-ink-2" aria-hidden>
                   {CAT_ICON[c.category]}
@@ -1029,6 +1012,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
               </li>
             ))}
           </ul>
+          {halfBox}
           <button
             type="button"
             onClick={() => {
@@ -1040,28 +1024,30 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
           >
             <Plus size={22} aria-hidden /> 비용 하나 더
           </button>
-          <BigNumber sub="합계">{easyWon(d.costs.reduce((s, c) => s + costWon(c), 0))}</BigNumber>
+          <BigNumber sub="합계">{easyWon(costSum)}</BigNumber>
         </EasyQuestion>
       );
       footer = bar({
         onBack: back,
-        onNext: () => (d.costs.length === 0 ? (set({ costYes: false }), go("confirm")) : d.reason && returnToConfirm ? proceed("confirm") : go("cost-reason")),
+        onNext: () => (d.costs.length === 0 ? (set({ costYes: false }), go("confirm")) : proceed("confirm")),
         nextLabel: d.costs.length === 0 ? "비용 없이 다음" : "다음",
+        nextDisabled: !!half,
+        hint: half ? "적다 만 비용을 마저 적거나 빼 주세요" : undefined,
       });
       break;
 
     case "cost-reason":
       body = (
-        <EasyQuestion title="왜 돈이 더 들었나요?" help="가장 가까운 것 하나를 누르세요." testId="easy-cost-reason">
+        <EasyQuestion title="왜 돈이 더 들었나요?" help={editing ? `${EASY_CATEGORY[editing.category].label} ${easyWon(costWon(editing))} · 가장 가까운 것 하나를 누르세요.` : "가장 가까운 것 하나를 누르세요."} testId="easy-cost-reason">
           <div className="space-y-2.5">
             {EASY_REASON_ORDER.map((r) => (
               <Choice
                 key={r}
                 label={EASY_REASON[r]}
-                selected={d.reason === r}
+                selected={editing?.reason === r}
                 onClick={() => {
-                  set({ reason: r });
-                  proceed("confirm");
+                  setCost({ reason: r });
+                  afterCost();
                 }}
                 testId={`reason-${r}`}
               />
@@ -1094,7 +1080,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
         {otherSiteToday && (
           <div className="mb-4 rounded-2xl border-2 border-warn/45 bg-warn-bg px-4 py-3 text-[1.05rem]" data-testid="confirm-other-site">
             <p className="font-bold text-ink">
-              오늘 출근한 현장은 {otherSiteToday.name}이에요. {site?.shortName} 보고가 맞나요?
+              오늘 출근한 현장은 {josa(otherSiteToday.name, "이에요", "예요")}. {site?.shortName} 보고가 맞나요?
             </p>
             {!fixedSiteId && (
               <button
@@ -1102,7 +1088,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                 onClick={() => {
                   // 적은 내용은 그대로 두고 현장만 옮긴다 — 공정 단계·작업지시처럼 현장마다 다른 답만 비운다 (모두 지워지던 문제 · D-68 점검 반영)
                   try {
-                    localStorage.removeItem(DRAFT_KEY + d.siteId + ":" + mode);
+                    localStorage.removeItem(draftKey(userId, d.siteId, mode));
                   } catch {
                     // 무시
                   }
@@ -1113,7 +1099,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                   const dropped = kept.length !== d.work.length || Object.keys(d.stages ?? {}).length > 0 || d.progress !== null || !!d.workOrderId;
                   setD((x) => ({ ...x, siteId: otherSiteToday.id, work: kept, stages: {}, workOrderId: undefined, progress: null }));
                   if (dropped) {
-                    setMovedNote(`${otherSiteToday.name}으로 옮겼어요. 작업과 진행률을 ${otherSiteToday.name} 것으로 다시 골라 주세요.`);
+                    setMovedNote(`${josa(otherSiteToday.name, "으로", "로")} 옮겼어요. 작업과 진행률을 ${otherSiteToday.name} 것으로 다시 골라 주세요.`);
                     setReturnToConfirm(false);
                     go("work");
                   }
@@ -1184,15 +1170,18 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
                 "추가 비용",
                 costLines.length ? (
                   <span className="block" data-testid="confirm-costs">
-                    {d.costs.map((c) => (
+                    {d.costs.filter((c) => c.impact !== "").map((c) => (
                       <span key={c.key} className="block">
                         {EASY_CATEGORY[c.category].label} <b className="num">{easyWon(costWon(c))}</b>
                         {c.team ? <span className="text-[0.98rem] text-ink-2"> · {c.team}</span> : teamsFor(c.category).length ? <span className="text-[0.98rem] text-ink-3"> · 팀 모름</span> : null}
-                        <span className="text-[0.98rem] text-ink-2"> · {c.impact === "within_forecast" ? "예산 안" : c.impact === "unknown" ? "예산 여부 모름" : "예산에 없던 돈"}</span>
+                        <span className="text-[0.98rem] text-ink-2">
+                          {" "}
+                          · {c.impact === "within_forecast" ? "예산 안" : `${c.impact === "unknown" ? "예산 여부 모름" : "예산에 없던 돈"} · ${EASY_REASON[reasonOf(c)]}`}
+                        </span>
                       </span>
                     ))}
                     <span className="mt-1 block font-bold">
-                      합계 <span className="num">{easyWon(costSum)}</span> · 이유: {d.reason ? EASY_REASON[d.reason] : "기타 (고르지 않음)"}
+                      합계 <span className="num">{easyWon(costSum)}</span>
                     </span>
                     <button
                       type="button"
@@ -1237,6 +1226,7 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
             </p>
           )}
           {costLines.length > 0 && <p className="rounded-2xl bg-surface-2 px-4 py-3 text-[1.02rem] text-ink-2">{review ? "추가 비용은 본사 공무가 확인한 뒤 회사 손익에 반영됩니다." : "보내면 추가 비용이 회사 손익 계산에 바로 들어갑니다."}</p>}
+          {halfBox}
           {netFail && (
             <div className="rounded-2xl border-2 border-warn/50 bg-warn-bg p-4" role="alert" data-testid="net-fail">
               <p className="flex items-center gap-2 text-[1.15rem] font-extrabold text-ink">
@@ -1257,8 +1247,8 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
         nextTestId: "submit-report",
         loading: sending,
         // 비용 이유는 고르지 않아도 보낼 수 있다 (안 고르면 ‘기타’) — 이어 쓰기에서 이유 없이 회색 버튼만 보이던 문제 (D-66)
-        nextDisabled: !site || !hasWork || (mode === "cost" && costLines.length === 0),
-        hint: mode === "cost" && costLines.length === 0 ? "비용을 하나 이상 넣어 주세요" : undefined,
+        nextDisabled: !site || !hasWork || !!half || (mode === "cost" && costLines.length === 0),
+        hint: half ? "적다 만 비용을 마저 적거나 빼 주세요" : mode === "cost" && costLines.length === 0 ? "비용을 하나 이상 넣어 주세요" : undefined,
       });
       if (!hasWork) footer = bar({ onBack: stack.length > 1 ? back : onExit, backLabel: stack.length > 1 ? "이전" : "닫기", onNext: send, nextLabel: "본사로 보내기", nextTestId: "submit-report", nextDisabled: true, hint: "‘고치기’를 눌러 작업을 넣어 주세요" });
       break;
@@ -1284,16 +1274,4 @@ export function EasyReport({ siteId: fixedSiteId, mode = "full", embedded = fals
 /** 진행 중 공정 → 시작 전 → 끝난 공정 순 */
 function rank(p: number) {
   return p > 0 && p < 100 ? 0 : p === 0 ? 1 : 2;
-}
-
-function firstStep(mode: EasyMode, needSite: boolean): StepId {
-  if (needSite) return "site";
-  return mode === "photo" ? "photo" : mode === "cost" ? "cost-cat" : "work";
-}
-
-function flowOrder(mode: EasyMode, needSite: boolean, withCost: boolean, withProgress = true): StepId[] {
-  const head: StepId[] = needSite ? ["site"] : [];
-  if (mode === "photo") return [...head, "photo", "confirm"];
-  if (mode === "cost") return [...head, "cost-cat", "cost-team", "cost-amt", "cost-kind", "cost-list", "cost-reason", "confirm"];
-  return [...head, "work", ...(withProgress ? (["progress"] as StepId[]) : []), "photo", "issue", "cost", ...(withCost ? (["cost-cat", "cost-team", "cost-amt", "cost-kind", "cost-list", "cost-reason"] as StepId[]) : []), "confirm"];
 }

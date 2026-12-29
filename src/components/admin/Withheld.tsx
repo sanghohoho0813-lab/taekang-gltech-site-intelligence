@@ -9,6 +9,7 @@
  * 본사 화면에서만 (현장·발주처에는 돈 자체가 내려가지 않음).
  */
 import { useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import { ChevronDown, HandCoins, Undo2, XCircle } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
@@ -18,14 +19,12 @@ import { useToast } from "@/components/ui/Toast";
 import { CommandError } from "@/lib/data/commands";
 import { run } from "@/lib/data/store";
 import { siteFinancials } from "@/lib/domain/calc";
-import { fmtDate, fmtDateTime, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtDateTime, fmtMan, todayIso, wonOf } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { DEDUCTION_LABEL, adjustmentLabel, retentionLeft, vatExcludedPayment } from "@/lib/domain/receivables";
 import type { DeductionType, DemoDB, PaymentReceived, ProgressBilling, ReceivableAdjustment } from "@/lib/domain/types";
 import { ClosedMonthHint } from "@/components/domain/ClosedMonthHint";
 
-const digits = (v: string) => v.replace(/[^\d]/g, "");
-const commas = (v: string) => (digits(v) ? Number(digits(v)).toLocaleString("ko-KR") : "");
 const siteName = (db: DemoDB, id: string) => db.sites.find((s) => s.id === id)?.shortName ?? "";
 const DEDUCTION_TYPES: DeductionType[] = ["delay_penalty", "setoff", "other"];
 
@@ -172,7 +171,7 @@ export function withheldArgs(w: WithheldValue) {
   if (!w.kind) return undefined;
   return {
     kind: w.kind,
-    amount: Number(digits(w.amountText)),
+    amount: wonOf(w.amountText),
     note: w.note,
     ...(w.kind === "deduction" ? { deductionType: (w.deductionType || undefined) as DeductionType | undefined } : {}),
     ...(w.kind === "retention" && w.dueDate ? { dueDate: w.dueDate } : {}),
@@ -187,7 +186,7 @@ export function withheldBlocked(w: WithheldValue): boolean {
 
 /** 지체상금(부가세 없음)만큼을 빼고 통장 금액을 부가세 제외로 — 통장 = 1.1 × 입금 + 0.1 × 지체상금 */
 export function vatExcluded(bank: number, w: WithheldValue): number {
-  return vatExcludedPayment(bank, w.kind === "deduction" && w.deductionType === "delay_penalty" ? Number(digits(w.amountText)) : 0);
+  return vatExcludedPayment(bank, w.kind === "deduction" && w.deductionType === "delay_penalty" ? wonOf(w.amountText) : 0);
 }
 
 /** 준공일에서 N개월 뒤 (말일 넘김 방지) */
@@ -201,7 +200,7 @@ function monthsAfter(iso: string, n: number): string {
 
 export function WithheldFields({ db, siteId, value, onChange, pay, errors, standalone }: { db: DemoDB; siteId: string; value: WithheldValue; onChange: (v: WithheldValue) => void; pay: number; errors?: Record<string, string>; standalone?: boolean }) {
   const set = (p: Partial<WithheldValue>) => onChange({ ...value, ...p });
-  const amt = Number(digits(value.amountText));
+  const amt = wonOf(value.amountText);
   const f = siteFinancials(db, siteId);
   const outstanding = f.outstanding;
   const after = outstanding - pay - (value.kind === "deduction" ? amt : 0);
@@ -287,7 +286,7 @@ export function WithheldFields({ db, siteId, value, onChange, pay, errors, stand
             error={errors?.withheldAmount}
             hint={amt && !over ? `= ${fmtMan(amt)} · 등록하면 미수금 ${fmtMan(outstanding)} → ${fmtMan(after)}${value.kind === "retention" ? ` (그중 유보금 ${fmtMan(f.retention + amt)})` : ""}` : undefined}
           >
-            <input id="pay-withheld-amount" inputMode="numeric" className={cx(inputCls, "num text-right")} value={value.amountText} onChange={(e) => set({ amountText: commas(e.target.value) })} data-testid="pay-withheld-amount" />
+            <WonInput id="pay-withheld-amount" value={value.amountText} onText={(amountText) => set({ amountText })} data-testid="pay-withheld-amount" />
           </Field>
           {over && !errors?.withheldAmount && (
             <p className="text-[0.8rem] font-semibold text-err" data-testid="pay-withheld-over">
@@ -540,7 +539,7 @@ function ReleaseModal({ db, a, onClose }: { db: DemoDB; a: ReceivableAdjustment;
   const [key] = useState(() => uid("idem"));
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
-  const amount = Number(digits(amountText));
+  const amount = wonOf(amountText);
   return (
     <Modal
       open
@@ -576,7 +575,7 @@ function ReleaseModal({ db, a, onClose }: { db: DemoDB; a: ReceivableAdjustment;
     >
       <div className="space-y-3 text-[0.88rem]">
         <Field label="받은 금액 (원)" htmlFor="rel-amount" hint={amount && amount < left ? `남은 유보금 ${fmtMan(left - amount)}은 계속 받을 돈으로 남습니다` : "나눠 받으면 받은 만큼만 적으세요"}>
-          <input id="rel-amount" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(commas(e.target.value))} data-testid="release-amount" />
+          <WonInput id="rel-amount" value={amountText} onText={setAmountText} data-testid="release-amount" />
         </Field>
         <Field label="받은 날" htmlFor="rel-date">
           <input id="rel-date" type="date" className={cx(inputCls, "w-auto")} value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} data-testid="release-date" />

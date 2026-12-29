@@ -17,7 +17,7 @@ const svc = await import("@/server/service");
 const auth = await import("@/server/auth");
 const { ForbiddenError } = await import("@/server/authz");
 const { CommandError } = await import("@/lib/data/commands");
-const { DEMO_SCENARIO } = await import("@/lib/data/seed");
+const { DEMO_SCENARIO } = await import("@/lib/data/demoScenario");
 const { siteFinancials } = await import("@/lib/domain/calc");
 
 type Member = Awaited<ReturnType<typeof auth.memberFromToken>> & object;

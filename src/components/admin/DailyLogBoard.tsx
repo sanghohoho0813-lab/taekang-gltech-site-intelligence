@@ -140,6 +140,7 @@ function Section({ title, children, testId }: { title: string; children: ReactNo
 const Empty = ({ text }: { text: string }) => <p className="text-[0.84rem] text-ink-3">{text}</p>;
 
 function DayDoc({ d }: { d: DailyLog }) {
+  const [withFixes, setWithFixes] = useState(true);
   return (
     <>
       {d.gaps.length > 0 && (
@@ -211,6 +212,16 @@ function DayDoc({ d }: { d: DailyLog }) {
             </ol>
           ) : (
             <Empty text="보고된 작업 없음" />
+          )}
+          {d.fixes.length > 0 && (
+            <div className={cx("mt-1.5 text-[0.84rem] text-ink-2", !withFixes && "no-print opacity-50")} data-testid="daily-fixes">
+              {d.fixes.map((f) => (
+                <p key={f}>보완: {f}</p>
+              ))}
+              <label className="no-print mt-1 inline-flex items-center gap-1.5 text-[0.78rem] text-ink-3">
+                <input type="checkbox" checked={withFixes} onChange={(e) => setWithFixes(e.target.checked)} data-testid="daily-fixes-print" /> 본사가 묻고 현장이 답한 글도 인쇄하기
+              </label>
+            </div>
           )}
           {d.stages.length > 0 && (
             <p className="mt-1.5 text-[0.84rem] text-ink-2" data-testid="daily-stages">

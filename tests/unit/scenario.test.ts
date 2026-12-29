@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { createSeed, DEMO_SCENARIO } from "@/lib/data/seed";
+import { DEMO_SCENARIO } from "@/lib/data/demoScenario";
+import { createSeed } from "@/lib/data/seed";
 import { siteFinancials, portfolioTotals, simulateApprovedClaims, entryEacImpact } from "@/lib/domain/calc";
 import { THEMES, themeTokens, contrast } from "@/lib/theme/themes";
 import { submitFieldReport, voidReport, voidCostEntry, editCostEntry, createAction, setActionStatus, completeAction, confirmProofEvent, createPartnerRequest, updatePartnerRequest, setChangeOrderStatus, CommandError } from "@/lib/data/commands";

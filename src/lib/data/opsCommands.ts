@@ -7,7 +7,7 @@
  */
 import { worksOnSite } from "@/lib/domain/types";
 import type { AttendanceRecord, AttendanceRequest, DemoDB, WorkOrder } from "@/lib/domain/types";
-import { todayIso } from "@/lib/domain/format";
+import { josa, todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { hhmm, overlapMessage, overlappingRecord, shiftDate } from "@/lib/domain/attendance";
 import { CommandError, claimKey, clone, log, nowIso, requireSite, touch, userName, validPhoto, type Ctx } from "./commands";
@@ -204,7 +204,7 @@ export function createWorkOrder(db0: DemoDB, input: WorkOrderInput, ctx: Ctx) {
   const u = db0.users.find((x) => x.id === assignee);
   if (!u || u.inactive || u.role === "partner") errors.assigneeUserId = "받을 사람을 골라 주세요.";
   // 그 현장을 맡지 않은 현장 직원에게는 보내지 않는다 (현장 이름 없이 엉뚱한 사람에게 가던 문제 · D-65 점검 반영)
-  else if (!worksOnSite(u, site)) errors.assigneeUserId = `${u.name}님은 ${site.shortName}을 맡고 있지 않습니다. 현장 담당이나 운영 관리에서 현장을 먼저 배정하세요.`;
+  else if (!worksOnSite(u, site)) errors.assigneeUserId = `${u.name}님은 ${josa(site.shortName, "을", "를")} 맡고 있지 않습니다. 현장 담당이나 운영 관리에서 현장을 먼저 배정하세요.`;
   if (input.dueDate && !/^\d{4}-\d{2}-\d{2}$/.test(input.dueDate)) errors.dueDate = "기한 날짜를 확인해 주세요.";
   // 이미 지난 날짜를 기한으로 주면 보내자마자 ‘(지남)’이 붙는다 (D-66 점검 반영)
   else if (input.dueDate && input.dueDate < todayIso(ctx.now)) errors.dueDate = "기한은 오늘이나 그 뒤로 정해 주세요.";
@@ -345,7 +345,7 @@ export function supplementReport(db0: DemoDB, input: { reportId: string; text?: 
     db.photos.push({ id, siteId: r.siteId, reportId: r.id, dataUrl: p, caption: "보완 사진", createdAt: at, createdBy: ctx.userId });
     return id;
   });
-  r.supplements = [...(r.supplements ?? []), { at, by: ctx.userId, text, photoIds: ids }];
+  r.supplements = [...(r.supplements ?? []), { at, by: ctx.userId, text, photoIds: ids, ...(r.review.note ? { ask: r.review.note } : {}) }];
   r.photoIds = [...r.photoIds, ...ids];
   delete r.review;
   log(db, ctx, "report", `현장 보고 보완 — ${userName(db, ctx.userId)} ${r.reportDate}${text ? ` · ${text.slice(0, 40)}` : ""}`, r.siteId, "/orders");

@@ -479,6 +479,17 @@ export function monthClose(db: DemoDB, month: string, today = todayIso(), opts: 
   const firstStatement = activeStatements(db).map((x) => x.month).sort()[0];
   if (ended && firstStatement && month >= firstStatement && !activeStatement(db, month))
     items.push({ kind: "labor", text: `${Number(month.slice(5))}월 노무비 명세서를 아직 올리지 않았습니다 — 세무사 사무실 명세서를 올리면 현장별 노무비가 실제 지급액으로 맞춰집니다`, href: `/payroll?month=${month}` });
+  // 현장은 돌아갔는데 노무비가 하나도 없는 달 (D-126) — 명세서를 처음 쓰기 전 달은 위 안내가 없어 ‘이대로 닫아도 됩니다’로 보였다. 외주비가 있으면 외주로 한 현장으로 본다
+  else if (ended && !activeStatement(db, month)) {
+    const paid = new Set(db.costEntries.filter((e) => (e.status === "active" || e.status === "pending") && (e.category === "labor" || e.category === "subcontract") && inRange(e.date, from, to)).map((e) => e.siteId));
+    const told = new Set(labor.filter((l) => l.canSettle).map((l) => l.site.id));
+    const bare = db.sites
+      .filter((s) => !paid.has(s.id) && !told.has(s.id))
+      .map((s) => ({ s, days: new Set(db.reports.filter((r) => r.siteId === s.id && r.status !== "voided" && !r.kind && !r.importBatchId && inRange(r.reportDate, from, to)).map((r) => r.reportDate)).size }))
+      .filter((x) => x.days > 0);
+    if (bare.length)
+      items.push({ kind: "labor", text: `노무비가 하나도 없는 현장 — ${bare.map((x) => `${x.s.shortName}(현장 보고 ${x.days}일)`).join(" · ")}. 노무비 명세서를 올리거나 노무비를 넣으세요. 이대로 닫으면 그달 이익이 실제보다 많아 보입니다`, href: `/payroll?month=${month}` });
+  }
   const completedSites = sites.filter((s) => s.status === "completed" && (!s.warranty?.completedDate || inRange(s.warranty.completedDate, from, to)));
   // 준공 원가 — 준공한 달이 지나도 마감할 때까지 매달 띄운다 (D-79 · 준공한 달에 못 닫으면 다음 달 화면에서 사라지던 문제)
   for (const s of db.sites.filter((x) => x.status === "completed" && (!x.warranty?.completedDate || x.warranty.completedDate <= to) && x.startDate <= to)) {

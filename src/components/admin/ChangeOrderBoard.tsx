@@ -7,6 +7,7 @@
  * 증빙 파일(변경계약서·공문·견적서 사진·PDF · D-88)은 CoEvidence.tsx.
  */
 import { useState } from "react";
+import { WonInput } from "@/components/ui/WonInput";
 import Link from "next/link";
 import { FileText, BadgeCheck, Ban, ChevronDown, CircleSlash, FilePlus2, MessageSquarePlus, RotateCcw, Send, Undo2 } from "lucide-react";
 import { userLabel } from "@/lib/data/hooks";
@@ -19,7 +20,7 @@ import { run } from "@/lib/data/store";
 import { siteFinancials } from "@/lib/domain/calc";
 import { shiftDate } from "@/lib/domain/attendance";
 import { CATEGORY_LABEL, COST_CATEGORIES, CO_STATUS_LABEL, REASON_LABEL } from "@/lib/domain/labels";
-import { fmtDate, fmtEok, fmtMan, fmtMd, fmtPct, todayIso } from "@/lib/domain/format";
+import { fmtDate, fmtEok, fmtMan, fmtMd, fmtPct, todayIso, wonOf, wonBad } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
 import { APPROVAL_BASIS_LABEL, CO_LOG_LABEL, CO_REVIEW_STALE_DAYS, approvalBasisText, coBoard, coStageText, type CoRow } from "@/lib/domain/changeOrders";
 import type { ChangeOrder, ChangeOrderLog, CostCategory, CostEntry, DemoDB, EvidenceDocType } from "@/lib/domain/types";
@@ -27,8 +28,6 @@ import { IS_LIVE } from "@/lib/mode";
 import { EvidenceRow, EvidenceUploadModal, PaperKeptModal } from "./CoEvidence";
 
 const md = (d: string) => fmtMd(d);
-const digits = (v: string) => v.replace(/[^\d]/g, "");
-const commas = (v: string) => (digits(v) ? Number(digits(v)).toLocaleString("ko-KR") : "");
 const siteName = (db: DemoDB, id: string) => db.sites.find((s) => s.id === id)?.shortName ?? "";
 
 type StatusTo = "submitted" | "approved" | "rejected";
@@ -142,7 +141,7 @@ export function ChangeOrderBoard({ db }: { db: DemoDB }) {
         {b.unclaimed.length ? (
           <ul className="divide-y divide-line">{b.unclaimed.map(extraRow)}</ul>
         ) : (
-          <p className="px-5 pb-3 text-[0.84rem] text-ink-3">사유가 ‘설계변경·원청(발주처) 요청’인 추가 원가는 모두 변경공사로 청구했습니다.</p>
+          <p className="px-5 pb-3 text-[0.84rem] text-ink-3">사유가 ‘설계변경·원청(발주처) 요청’인 추가 원가는 모두 변경공사로 만들었습니다 (보냈는지는 위 목록에서).</p>
         )}
         {b.otherExtra.length > 0 && (
           <div className="px-5 pb-3">
@@ -417,7 +416,7 @@ function CreateModal({ db, entries, reclaim, onClose }: { db: DemoDB; entries: C
   const [key] = useState(() => uid("idem"));
   const [err, setErr] = useState<{ msg: string; fields?: Record<string, string> } | null>(null);
   const [busy, setBusy] = useState(false);
-  const amount = Number(digits(amountText));
+  const amount = wonOf(amountText);
   const fixedSite = !!reclaim || entries.length > 0;
   return (
     <Modal
@@ -480,7 +479,7 @@ function CreateModal({ db, entries, reclaim, onClose }: { db: DemoDB; entries: C
           <input id="co-title" className={inputCls} value={title} maxLength={80} onChange={(e) => setTitle(e.target.value)} placeholder="예: 3층 남측 유리 사양 상향 (로이복층 → 삼중)" data-testid="co-title" />
         </Field>
         <Field label="발주처에 청구할 금액 (원)" htmlFor="co-amount" required error={err?.fields?.amount} hint={amount ? `= ${fmtMan(amount)}${sum && amount !== sum ? ` · 근거 원가 ${fmtMan(sum)}보다 ${amount > sum ? `${fmtMan(amount - sum)} 많음 (간접비·이윤 포함이면 보통)` : `${fmtMan(sum - amount)} 적음`}` : ""}` : sum ? "견적 금액 — 간접비·이윤을 붙여 근거 원가보다 크게 잡는 것이 보통입니다" : "발주처에 낼 견적 금액 (간접비·이윤 포함)"}>
-          <input id="co-amount" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(commas(e.target.value))} data-testid="co-amount" />
+          <WonInput id="co-amount" value={amountText} onText={setAmountText} data-testid="co-amount" />
         </Field>
         <Field label="메모 (선택)" htmlFor="co-note" error={err?.fields?.note} counter={`${Array.from(note).length}/200`}>
           <textarea id="co-note" rows={2} className={inputCls} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} placeholder="예: 원청 서면 작업지시서 11/3 수령 · 견적서 첨부 예정" />
@@ -589,12 +588,12 @@ function StatusModal({ db, c, to, onClose }: { db: DemoDB; c: ChangeOrder; to: S
   const [busy, setBusy] = useState(false);
   // 감액 건은 칸에 크기만 적고 계산은 −로 (D-77)
   const minus = c.amount < 0;
-  const amount = (minus ? -1 : 1) * Number(digits(amountText));
+  const amount = (minus ? -1 : 1) * wonOf(amountText);
   const partial = to === "approved" && Math.abs(amount) !== Math.abs(c.amount);
   // 이 공사에 들어갈 예상 원가(선택) — 넣지 않으면 승인액 전부가 이익으로 잡힌다 (D-78 첫 달 리허설)
   const [costText, setCostText] = useState("");
   const [costCat, setCostCat] = useState<CostCategory>("material");
-  const addedCost = minus ? 0 : Number(digits(costText)) || 0;
+  const addedCost = minus ? 0 : wonOf(costText);
   const f = siteFinancials(db, c.siteId);
   const afterAdj = f.adjustedContract + (to === "approved" ? amount : 0);
   const afterEac = f.eac + (to === "approved" ? addedCost : 0);
@@ -616,6 +615,7 @@ function StatusModal({ db, c, to, onClose }: { db: DemoDB; c: ChangeOrder; to: S
           <Button
             variant={to === "rejected" ? "danger" : "cta"}
             loading={busy}
+            disabled={to === "approved" && (wonBad(amountText) || (!minus && wonBad(costText)))}
             onClick={async () => {
               if (to === "approved" && !basis) {
                 setErr({ msg: "무엇을 받고 승인 반영하는지 골라 주세요.", fields: { basis: "승인 근거" } });
@@ -667,13 +667,13 @@ function StatusModal({ db, c, to, onClose }: { db: DemoDB; c: ChangeOrder; to: S
             </div>
             {err?.fields?.basis && <p className="mt-1 text-[0.8rem] font-semibold text-err">승인 근거를 골라 주세요.</p>}
             {basis === "verbal" && <p className="mt-1 text-[0.8rem] font-semibold text-warn">구두 승인도 계약·이익에 바로 들어갑니다. 서면을 받으면 이 변경공사의 ‘올리기’로 변경계약서·공문 파일을 올리세요.</p>}
-            {(basis === "contract" || basis === "letter") && <p className="mt-1 text-[0.8rem] text-ink-3">확인을 누르면 {basis === "contract" ? "날인한 변경계약서" : "공문·메일"}를 사진이나 PDF로 올리는 창이 열립니다 (나중에 올려도 됩니다).</p>}
+            {(basis === "contract" || basis === "letter") && <p className="mt-1 text-[0.8rem] text-ink-3">확인을 누르면 {basis === "contract" ? "날인한 변경계약서를" : "공문·메일을"} 사진이나 PDF로 올리는 창이 열립니다 (나중에 올려도 됩니다).</p>}
           </fieldset>
         )}
         {to === "approved" && (
           <>
             <Field label={minus ? "승인 감액 (원)" : "승인 금액 (원)"} htmlFor="co-amt" error={err?.fields?.approvedAmount} hint={amount ? `= ${minus ? "감액 " : ""}${fmtMan(Math.abs(amount))}${partial ? ` · 요청 ${fmtMan(Math.abs(c.amount))}과 다름 — 사유를 적어 주세요` : ""}` : undefined}>
-              <input id="co-amt" inputMode="numeric" className={cx(inputCls, "num text-right")} value={amountText} onChange={(e) => setAmountText(commas(e.target.value))} data-testid="co-amt" />
+              <WonInput id="co-amt" value={amountText} onText={setAmountText} data-testid="co-amt" />
             </Field>
             {!minus && linked && !showCost && (
               <button type="button" className="text-[0.82rem] font-semibold text-theme-ink" onClick={() => setShowCost(true)} data-testid="co-cost-open">
@@ -703,7 +703,7 @@ function StatusModal({ db, c, to, onClose }: { db: DemoDB; c: ChangeOrder; to: S
                         : "넣지 않으면 승인 금액 전부가 이익으로 잡힙니다 — 단, 이 공사 원가가 이미 원가(추가 비용)로 들어가 있으면 넣지 마세요(두 번 계상)"
                   }
                 >
-                  <input id="co-cost" inputMode="numeric" className={cx(inputCls, "num text-right")} value={costText} onChange={(e) => setCostText(commas(e.target.value))} data-testid="co-cost" />
+                  <WonInput id="co-cost" value={costText} onText={setCostText} data-testid="co-cost" />
                 </Field>
               </div>
             )}

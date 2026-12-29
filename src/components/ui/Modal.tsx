@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
 import { X } from "lucide-react";
-import { cx } from "./primitives";
+import { Button, cx } from "./primitives";
 
 let lockCount = 0;
 function lock() {
@@ -38,7 +38,7 @@ function backAndWait() {
 
 /**
  * Native <dialog> 기반 Modal / Mobile Bottom Sheet.
- * - ESC·배경 클릭·닫기 버튼으로 종료
+ * - ESC·배경 클릭·닫기 버튼으로 종료. 글을 쓰던 중이면 버릴지 한 번 묻는다 — 창 밖을 잘못 누르면 적던 것이 말없이 사라지던 문제 (D-126)
  * - 열릴 때 스크롤 잠금, 닫힐 때 스크롤·포커스 복구 (Overlay 잔존 P0 방지)
  */
 export function Modal({
@@ -70,10 +70,43 @@ export function Modal({
   const dismissRef = useRef(dismissible);
   dismissRef.current = dismissible;
 
+  // 손댄 칸과 그때 있던 글. 저장해서 칸이 비워지거나 사라졌으면 물을 것이 없다
+  const touched = useRef(new Map<HTMLInputElement | HTMLTextAreaElement, string>());
+  const [asking, setAsking] = useState(false);
+  const askingRef = useRef(false);
+  const ask = (v: boolean) => {
+    askingRef.current = v;
+    setAsking(v);
+  };
+  const keepOriginal = (e: FocusEvent) => {
+    const el = e.target;
+    const text = el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && /^(text|tel|email|number|password|url)$/.test(el.type) && el.getAttribute("role") !== "combobox");
+    if (text && !el.readOnly && !touched.current.has(el)) touched.current.set(el, el.value);
+  };
+  /** 지금 닫아도 되나 — 쓰던 글이 있으면 닫지 않고 묻는다 */
+  const mayClose = useRef<() => boolean>(() => true);
+  mayClose.current = () => {
+    if (askingRef.current) {
+      ask(false);
+      return false;
+    }
+    const writing = [...touched.current].some(([el, was]) => el.isConnected && el.value.trim() !== "" && el.value !== was);
+    if (writing) ask(true);
+    return !writing;
+  };
+  const tryClose = () => {
+    if (mayClose.current()) onCloseRef.current();
+  };
+  /** 창 안에서 누르기 시작해 밖에서 뗀 것(글자를 끌어 고르다가)은 바깥을 누른 것이 아니다 */
+  const pressedOutside = useRef(false);
+
   useEffect(() => {
     const d = ref.current;
     if (!d) return;
     if (open && !d.open) {
+      touched.current.clear();
+      askingRef.current = false;
+      setAsking(false);
       returnFocus.current = document.activeElement as HTMLElement | null;
       d.showModal();
       lock();
@@ -88,7 +121,7 @@ export function Modal({
         // 위에 열렸던 창(사진 크게 보기 등)이 닫히며 내 기록으로 돌아온 것 — 나는 닫지 않는다 (함께 닫혀 입력이 사라지던 문제 · D-68 점검 반영)
         if ((window.history.state as { __modal?: string } | null)?.__modal === id) return;
         popped = true;
-        if (dismissRef.current) onCloseRef.current();
+        if (dismissRef.current && mayClose.current()) onCloseRef.current();
         else {
           popped = false;
           window.history.pushState({ __modal: id }, "", window.location.href);
@@ -138,10 +171,21 @@ export function Modal({
         // 창 안에 연 창(사진 크게 보기 등)의 Esc는 그 창만 닫는다 — 바깥 창까지 닫혀 적던 글이 사라지던 문제 (점검 11차)
         if (e.target !== e.currentTarget) return;
         e.preventDefault();
-        if (dismissible) onCloseRef.current();
+        if (dismissible) tryClose();
+      }}
+      onClose={(e) => {
+        // 브라우저가 Esc 두 번째를 우리에게 묻지 않고 스스로 닫은 경우 — 묻는 창이 떠 있었으면 다시 연다
+        const d = ref.current;
+        if (e.target !== e.currentTarget || !d || d.open) return;
+        if (dismissible && mayClose.current()) onCloseRef.current();
+        else d.showModal();
+      }}
+      onFocusCapture={keepOriginal}
+      onPointerDown={(e) => {
+        pressedOutside.current = e.target === e.currentTarget;
       }}
       onClick={(e) => {
-        if (e.target === e.currentTarget && dismissible) onClose();
+        if (e.target === e.currentTarget && dismissible && pressedOutside.current) tryClose();
       }}
     >
       <div
@@ -161,13 +205,37 @@ export function Modal({
             {description && <div className="mt-1 text-[0.85rem] text-ink-3">{description}</div>}
           </div>
           {dismissible && (
-            <button type="button" onClick={onClose} className="press -mr-1 grid size-10 shrink-0 place-items-center rounded-xl text-ink-3 hover:bg-surface-3 hover:text-ink" aria-label="닫기">
+            <button type="button" onClick={tryClose} className="press -mr-1 grid size-10 shrink-0 place-items-center rounded-xl text-ink-3 hover:bg-surface-3 hover:text-ink" aria-label="닫기">
               <X size={20} />
             </button>
           )}
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6 scroll-thin">{children}</div>
         {footer && <footer className="flex flex-wrap items-center justify-end gap-2 border-t border-line px-5 py-3.5 sm:px-6 pb-[max(0.875rem,env(safe-area-inset-bottom))]">{footer}</footer>}
+        {asking && (
+          <div className="absolute inset-0 z-10 flex items-end rounded-t-3xl bg-black/35 sm:items-center sm:justify-center sm:rounded-2xl" data-testid="modal-ask">
+            <div role="alertdialog" aria-labelledby="tk-modal-ask" className="w-full rounded-t-3xl bg-surface px-5 pt-5 shadow-pop pb-[max(1.25rem,env(safe-area-inset-bottom))] sm:mx-5 sm:max-w-sm sm:rounded-2xl sm:pb-5">
+              <p id="tk-modal-ask" className="text-[1.05rem] font-bold">
+                쓰던 내용이 있어요
+              </p>
+              <p className="mt-1 text-[0.92rem] text-ink-2">지금 닫으면 적은 것이 사라집니다.</p>
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                <Button
+                  onClick={() => {
+                    ask(false);
+                    onCloseRef.current();
+                  }}
+                  data-testid="modal-discard"
+                >
+                  버리고 닫기
+                </Button>
+                <Button variant="cta" autoFocus onClick={() => ask(false)} data-testid="modal-keep">
+                  계속 쓰기
+                </Button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </dialog>
   );

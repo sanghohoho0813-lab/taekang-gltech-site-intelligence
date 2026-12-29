@@ -5,7 +5,7 @@ import type { DemoDB, RiskSignal, Severity } from "@/lib/domain/types";
 import { siteFinancials, portfolioTotals, type SiteFinancials } from "@/lib/domain/calc";
 import { computeSignals } from "@/lib/domain/risk";
 import { useDb, useRole } from "./store";
-import { ROLE_DEFAULT_USER } from "./seed";
+import { ROLE_DEFAULT_USER } from "./demoScenario";
 import { IS_LIVE } from "@/lib/mode";
 
 /** 1분마다 다시 그려 경과일·상대시간을 갱신 */
@@ -57,5 +57,5 @@ export function userLabel(db: DemoDB | null, id?: string) {
   if (!db || !id) return "—";
   if (id === "system") return "자동 (시스템)";
   const u = db.users.find((x) => x.id === id);
-  return u ? `${u.name} ${u.title}` : id;
+  return u ? `${u.name} ${u.title}`.trim() : id;
 }

@@ -2,7 +2,8 @@
 
 import { Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { EasyReport, type EasyMode } from "@/components/easy/EasyReport";
+import { EasyReport } from "@/components/easy/EasyReport";
+import type { EasyMode } from "@/components/easy/draft";
 import { PageSkeleton } from "@/components/ui/primitives";
 
 function ReportInner() {

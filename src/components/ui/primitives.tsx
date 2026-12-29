@@ -360,6 +360,8 @@ export function PageSkeleton() {
   return (
     <div className="p-5 md:p-8 space-y-5" aria-busy="true" aria-label="불러오는 중">
       <Skeleton className="h-10 w-72" />
+      {/* 신호가 약한 휴대폰은 처음 열 때 10초도 걸린다 — 회색 상자만 보이면 고장으로 여긴다. 화면 코드가 아직 안 와도 뜨게 CSS로만 (D-125) */}
+      <p className="anim-late text-[1rem] font-semibold text-ink-2">불러오고 있어요. 신호가 약하면 처음에는 조금 걸려요.</p>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[0, 1, 2, 3].map((i) => (
           <Skeleton key={i} className="h-28" />

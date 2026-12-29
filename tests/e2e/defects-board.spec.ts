@@ -79,6 +79,8 @@ test("두 현장 담당: 확인 화면에서 오늘 출근한 현장으로 옮�
   await freshStart(page, { role: "field" });
   await page.goto("/field");
   await expect(page.getByTestId("bottom-nav")).toBeVisible();
+  // 아래 메뉴는 서버가 그린 첫 화면에도 있다 — 시연 자료가 만들어질 때까지 기다린다
+  await page.waitForFunction((dk) => !!localStorage.getItem(dk), DB);
   await page.evaluate((dk) => {
     const db = JSON.parse(localStorage.getItem(dk)!);
     const t = new Date(Date.now() + 9 * 3_600_000).toISOString().slice(0, 10);

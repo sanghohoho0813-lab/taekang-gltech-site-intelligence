@@ -163,6 +163,11 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.locator("#sf-contract").fill("800000000");
     for (const [c, v] of [["material", "360000000"], ["labor", "160000000"], ["subcontract", "100000000"], ["equipment", "30000000"], ["overhead", "30000000"]]) await page.locator(`#sf-b-${c}`).fill(v);
     await expect(page.getByTestId("site-plan-summary")).toContainText("계획 이익률 15%");
+    // 실행예산 하나를 못 읽는 글로 두면 저장되지 않는다 — 0원으로 들어가 예상이익이 부풀던 것 (D-126)
+    await page.locator("#sf-b-material").fill("3억 6000");
+    await expect(page.getByTestId("site-save")).toBeDisabled();
+    await page.locator("#sf-b-material").fill("3억 6천만");
+    await expect(page.getByTestId("site-save")).toBeEnabled();
     await page.getByTestId("site-save").click();
     await expect(page.getByTestId("admin-site-row")).toHaveCount(1);
     siteId = await page.evaluate(async () => (await (await fetch("/api/state")).json()).db.sites[0].id);
@@ -300,6 +305,9 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await page.goto("/admin?tab=review");
     await expect(page.getByTestId("review-row")).toContainText("공수 12");
     await page.getByTestId("review-approve").click();
+    // 못 읽는 금액이면 현장이 적은 금액 그대로 승인되지 않게 (D-126)
+    await page.locator("#rv-amt").fill("350만 5백 3");
+    await expect(page.getByTestId("review-confirm")).toBeDisabled();
     await page.locator("#rv-amt").fill("3500000");
     await page.getByTestId("review-confirm").click();
     await modalSettled(page);
@@ -2153,5 +2161,25 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(c).toHaveURL(/\/login/, { timeout: 15_000 });
     expect(errors).toEqual([]);
     await c.context().close();
+  });
+
+  test("서버까지 닿지 않을 때 (D-125): 처음 여는 휴대폰은 회색 상자 대신 안내 · 다시 닿으면 저절로 열림 · 보던 중이면 언제 자료인지", async ({ browser }) => {
+    const page = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
+    await expect(page.getByTestId("easy-home")).toBeVisible();
+    await page.route("**/api/state*", (r) => r.abort());
+    // 보던 중: 화면은 그대로 두고 언제 자료인지
+    await expect(page.getByTestId("stale-banner")).toContainText(/\d\d:\d\d/, { timeout: 25_000 });
+    await expect(page.getByTestId("easy-home")).toBeVisible();
+    // 새로 열면: 안내와 다시 받기
+    await page.reload();
+    await expect(page.getByTestId("load-trouble")).toContainText("아직 자료를 받지 못했어요");
+    await page.getByTestId("load-retry").click();
+    await expect(page.getByTestId("load-retry")).toContainText("지금 다시 받기");
+    await expect(page.getByTestId("load-trouble")).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(1);
+    await page.unroute("**/api/state*");
+    await expect(page.getByTestId("easy-home")).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId("stale-banner")).toHaveCount(0);
+    await page.context().close();
   });
 });

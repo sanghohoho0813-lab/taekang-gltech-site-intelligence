@@ -21,6 +21,7 @@ import { coByEntry } from "./changeOrders";
 import { CATEGORY_LABEL } from "./labels";
 import { fmtMan, fmtMd } from "./format";
 import { retentionOpen } from "./receivables";
+import { oddMoneyDates } from "./moneyDate";
 
 export interface IntegrityCheck {
   key: string;
@@ -239,10 +240,24 @@ export function* moneyIntegritySteps(db: DemoDB, today: string): Generator<undef
       return !!s && e.date < s.startDate;
     })
     .map((e) => `${site(e.siteId)} ${md(e.date)} ${fmtMan(e.amount)}`);
+  const oddMoney = oddMoneyDates(db, today).map((m) => `${site(m.siteId)} ${m.kind === "payment" ? "첫 기성보다 앞선 입금" : "착공 한참 전 기성"} ${md(m.date)} ${fmtMan(m.amount)}`);
   out.push(
-    future.length + beforeStart.length
-      ? { key: "dates", level: "warn", title: `오늘 이후 날짜 ${future.length}건 · 착공 전 발생일 원가 ${beforeStart.length}건`, detail: [...future, ...beforeStart.map((x) => `착공 전 ${x}`)].slice(0, 8).join(" · "), href: "/data" }
-      : { key: "dates", level: "ok", title: "날짜 이상 없음 (오늘 이후 · 착공 전 원가 없음)" },
+    future.length + beforeStart.length + oddMoney.length
+      ? { key: "dates", level: "warn", title: `오늘 이후 날짜 ${future.length}건 · 착공 전 발생일 원가 ${beforeStart.length}건${oddMoney.length ? ` · 앞뒤가 안 맞는 기성·입금 날짜 ${oddMoney.length}건 (연도를 확인하세요)` : ""}`, detail: [...future, ...oddMoney, ...beforeStart.map((x) => `착공 전 ${x}`)].slice(0, 8).join(" · "), href: "/data" }
+      : { key: "dates", level: "ok", title: "날짜 이상 없음 (오늘 이후 · 착공 전 원가 · 첫 기성보다 앞선 입금 없음)" },
+  );
+
+  // ── warn: 단위를 빠뜨린 것 같은 금액 (D-126) — ‘1억2천만’이 12원, ‘420만’이 420원으로 저장되던 때의 기록을 찾는다 ──
+  const tiny = [
+    ...db.billings.filter((b) => b.amount < 100_000).map((b) => `${site(b.siteId)} 기성 ${b.round}차 ${b.amount.toLocaleString("ko-KR")}원`),
+    ...db.changeOrders.filter((c) => c.status !== "rejected" && c.amount !== 0 && Math.abs(c.amount) < 100_000).map((c) => `${site(c.siteId)} 변경공사 ‘${c.title}’ ${c.amount.toLocaleString("ko-KR")}원`),
+    ...db.payments.filter((p) => p.amount < 100_000).map((p) => `${site(p.siteId)} 입금 ${md(p.receivedDate)} ${p.amount.toLocaleString("ko-KR")}원`),
+    ...db.costEntries.filter((e) => (e.status === "active" || e.status === "pending") && e.source !== "SEED" && e.amount < 10_000).map((e) => `${site(e.siteId)} 원가 ${md(e.date)} ${e.amount.toLocaleString("ko-KR")}원`),
+  ];
+  out.push(
+    tiny.length
+      ? { key: "tiny", level: "warn", title: `너무 작은 금액 ${tiny.length}건 — ‘억·만’을 빠뜨리고 저장됐는지 확인하세요`, detail: tiny.slice(0, 8).join(" · "), href: "/finance" }
+      : { key: "tiny", level: "ok", title: "단위를 빠뜨린 것 같은 작은 금액 없음" },
   );
 
   // ── warn: 이름만 조금 다른 거래처 (D-113) — 내역서와 지난 입금이 둘로 나뉜다. 같은 회사인지는 사람이 정한다 ──

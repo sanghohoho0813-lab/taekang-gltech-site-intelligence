@@ -2,7 +2,6 @@
 
 /** QR 그리기(현장 태블릿)·읽기(현장 직원 휴대폰 사진) — 브라우저 전용 */
 import qrcode from "qrcode-generator";
-import jsQR from "jsqr";
 
 /** QR 모듈 배열 → SVG path (라이브러리가 만든 HTML을 그대로 넣지 않는다) */
 export function qrPath(text: string): { size: number; d: string } {
@@ -15,8 +14,24 @@ export function qrPath(text: string): { size: number; d: string } {
   return { size: n, d };
 }
 
-/** 휴대폰으로 찍은 사진에서 QR 글자 읽기 (여러 크기로 시도) */
+/** 받아 둔 QR 읽는 부품. 못 받았으면 비워 두어 다음에 다시 받는다 */
+let reader: Promise<typeof import("jsqr").default> | null = null;
+
+/** QR 읽는 부품은 커서(약 50KB) 첫 화면과 함께 받지 않는다 — 화면이 뜬 뒤에 미리 받아 두고 찍었을 때 쓴다 (D-125) */
+export function loadQrReader() {
+  reader ??= import("jsqr").then(
+    (m) => m.default,
+    (e) => {
+      reader = null;
+      throw e;
+    },
+  );
+  return reader;
+}
+
+/** 휴대폰으로 찍은 사진에서 QR 글자 읽기 (여러 크기로 시도). 읽는 부품을 받지 못했으면 오류 */
 export async function decodeQrFromFile(file: File): Promise<string | null> {
+  const jsQR = await loadQrReader();
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((res, rej) => {

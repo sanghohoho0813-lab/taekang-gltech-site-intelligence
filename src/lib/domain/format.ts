@@ -145,7 +145,9 @@ export function fmtDateTimeShort(iso: string, ref: string = todayIso()): string 
   return s.slice(0, 4) === ref.slice(0, 4) ? s.slice(5) : s;
 }
 
+/** 며칠 지났나. 날짜만 있으면(‘2026-12-07’) 한국 달력으로 센다 — 아침 9시 전에는 하루가 모자라던 문제 (D-126) */
 export function daysBetween(fromIso: string, to = new Date()): number {
+  if (/^\d{4}-\d{2}-\d{2}$/.test(fromIso)) return Math.round((Date.parse(`${todayIso(to)}T00:00:00Z`) - Date.parse(`${fromIso}T00:00:00Z`)) / 86_400_000);
   return Math.floor((to.getTime() - new Date(fromIso).getTime()) / 86_400_000);
 }
 
@@ -154,24 +156,72 @@ export function daysBetween(fromIso: string, to = new Date()): number {
  * 금액 칸에 ‘18억’을 치면 숫자만 남아 18원으로 저장되고 손익 기준이 망가지던 문제 (D-77 리허설).
  */
 export function parseKoreanWon(input: string): number {
-  const s = input.replace(/[,\s원₩]/g, "");
+  // 전각 숫자(１２３)·전각 쉼표도 같은 글자로 본다. 엑셀에서 붙인 ‘1,200,000.00’은 뒤의 .00만 뗀다
+  const s = input.normalize("NFKC").replace(/[,\s원₩]/g, "").replace(/^(\d+)\.0+$/, "$1");
   if (s === "") return NaN;
   if (/^\d+$/.test(s)) return Number(s);
-  const UNIT: Record<string, number> = { 조: 1e12, 억: 1e8, 천만: 1e7, 백만: 1e6, 만: 1e4, 천: 1e3 };
-  const re = /(\d+(?:\.\d+)?)(조|억|천만|백만|만|천)?/gy;
+  const SMALL: Record<string, number> = { 천: 1e3, 백: 1e2, 십: 10 };
+  const BIG: Record<string, number> = { 조: 1e12, 억: 1e8, 만: 1e4 };
+  const re = /(\d+(?:\.\d+)?)?([조억만천백십])?/gy;
   let total = 0;
+  /** 아직 조·억·만이 붙지 않은 몫 — ‘3천5백만’의 3천5백 (D-126: 3천 원 + 5백만 원으로 읽던 것) */
+  let part = 0;
+  let last = Infinity;
   let pos = 0;
-  let m: RegExpExecArray | null;
-  while (pos < s.length && (m = re.exec(s))) {
-    if (m[0] === "") break;
-    const unit = m[2] ? UNIT[m[2]] : 1;
-    // 단위 없는 소수(‘18.5’)는 원 단위로 받지 않는다
-    if (!m[2] && m[1].includes(".")) return NaN;
-    total += Number(m[1]) * unit;
+  while (pos < s.length) {
+    re.lastIndex = pos;
+    const m = re.exec(s);
+    if (!m || m[0] === "") return NaN;
+    const [, num, unit] = m;
     pos = re.lastIndex;
+    if (!unit) {
+      // 단위 없는 소수(‘18.5’)는 받지 않는다. ‘1억 5’, ‘1억 5000’처럼 억 뒤에 만 없이 적은 수도 짐작하지 않고 다시 묻는다
+      if (!num || num.includes(".") || part || pos !== s.length || (last > 1e4 && last !== Infinity && Number(num) < 10_000)) return NaN;
+      return Math.round(total + Number(num));
+    }
+    if (unit in SMALL) {
+      if (!num) return NaN;
+      part += Number(num) * SMALL[unit];
+      continue;
+    }
+    if ((!num && !part) || BIG[unit] >= last) return NaN;
+    total += (part + Number(num ?? 0)) * BIG[unit];
+    part = 0;
+    last = BIG[unit];
   }
-  if (pos !== s.length) return NaN;
-  return Math.round(total);
+  // ‘1억 2천’은 1억 2천만
+  return Math.round(total + part * (last > 1e4 && last !== Infinity ? 1e4 : 1));
+}
+
+/** 받침에 맞는 조사 (D-126) — josa("한빛물류", "이에요", "예요") → 한빛물류예요. 한글이 아니면 받침 없는 쪽. ‘으로/로’는 ㄹ 받침도 ‘로’ */
+export function josa(word: string, withFinal: string, without: string): string {
+  const c = word.charCodeAt(word.length - 1) - 0xac00;
+  const final = c >= 0 && c < 11172 ? c % 28 : 0;
+  return `${word}${final && !(final === 8 && withFinal === "으로") ? withFinal : without}`;
+}
+
+/**
+ * 금액 칸에 치는 중인 글 (D-126). 숫자뿐이면 쉼표를 붙이고, 다른 글자가 하나라도 있으면 **지우지 않고 그대로 둔다** —
+ * ‘억’을 치는 도중의 ‘ㅇ’을 지우면 한글 자판이 끊기고, ‘1.5억’의 점을 지우면 15억이 된다. 못 읽는 글은 저장 때 막힌다(wonBad).
+ */
+export function wonTyping(text: string): string {
+  const d = text.normalize("NFKC").replace(/[,\s₩]/g, "");
+  return d === "" ? "" : /^\d+$/.test(d) ? Number(d).toLocaleString("ko-KR") : text;
+}
+
+/** 금액 칸을 벗어날 때 — 읽을 수 있으면 숫자로 바꾼다. 못 읽는 글은 그대로 두어 무엇이 틀렸는지 보이게 */
+export function wonSettled(text: string): string {
+  const n = parseKoreanWon(text);
+  return Number.isFinite(n) ? n.toLocaleString("ko-KR") : text;
+}
+
+/** 적긴 했는데 금액으로 읽을 수 없는 글 — 비워도 되는 칸에서 말없이 0원이 되지 않게 저장을 막는다 (D-126) */
+export const wonBad = (text: string): boolean => text.trim() !== "" && !Number.isFinite(parseKoreanWon(text));
+
+/** 금액 칸의 글 → 원. 비었거나 못 읽으면 0 (저장할 때 ‘금액을 확인’으로 막힌다) */
+export function wonOf(text: string): number {
+  const n = parseKoreanWon(text);
+  return Number.isFinite(n) ? n : 0;
 }
 
 /** 입력 문자열 → 원 단위 정수 (쉼표·공백 제거). 잘못된 값이면 NaN */

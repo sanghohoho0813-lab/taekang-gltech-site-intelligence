@@ -67,7 +67,7 @@ function ReportInner() {
   if (year) return <YearReport db={db} year={year} years={years} months={months} today={today} onPick={pick} focusSelect={picked} userId={userId} />;
 
   const sessionEntries = db.costEntries.filter((e) => e.source !== "SEED").sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const sessionReports = db.reports.filter((r) => !r.id.startsWith("rpt-seed") && !r.importBatchId).slice(0, 10);
+  const sessionReports = db.reports.filter((r) => !r.id.startsWith("rpt-seed") && !r.importBatchId && r.status !== "voided").slice(0, 10);
   const doneActions = db.actions.filter((a) => a.status === "done");
   const openActions = db.actions.filter((a) => ["recommended", "assigned", "in_progress", "on_hold"].includes(a.status));
   const unhandled = signals.filter((s) => !db.actions.some((a) => a.signalKey === s.key && a.status !== "dismissed"));

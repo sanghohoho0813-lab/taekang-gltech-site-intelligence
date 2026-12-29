@@ -449,7 +449,7 @@ export interface CostEntry {
   voidedBy?: string;
   voidReason?: string;
   editedAt?: string;
-  editHistory?: { at: string; by: string; before: { amount: number; category: CostCategory; note: string; team?: string; date?: string } }[];
+  editHistory?: { at: string; by: string; before: { amount: number; category: CostCategory; note: string; team?: string; date?: string; reason?: CostReason } }[];
   /**
    * 잔여예상을 다시 잡기 전에 이 집행이 잔여예상을 넘었던 금액 (D-83 버그 배시) — 재추정 뒤에는 지금 잔여예상 기준으로 0이 되어
    * ‘이익을 바꾼 일’에서 사라지고 합이 실제 변화와 어긋나던 문제. 재추정 때 그대로 남겨 둔다 (예상 총원가 계산에는 쓰지 않음)
@@ -550,7 +550,8 @@ export interface FieldReport {
   /** 본사 확인 — confirmed = 확인, returned = 보완 요청 (없으면 확인 전) */
   review?: { status: "confirmed" | "returned"; at: string; by: string; note?: string };
   /** 보완 요청 뒤 현장이 덧붙인 내용 */
-  supplements?: { at: string; by: string; text: string; photoIds: string[] }[];
+  /** 현장이 보완한 것 · ask = 본사가 물은 말 (D-126) */
+  supplements?: { at: string; by: string; text: string; photoIds: string[]; ask?: string }[];
   /** 이 보고로 바뀐 공정 단계 진척 (공사일보용) */
   stages?: { stageId: string; name: string; from: number; to: number }[];
   /** 이 보고로 바뀐 현장 공정률 (되돌리기용 · D-65) */

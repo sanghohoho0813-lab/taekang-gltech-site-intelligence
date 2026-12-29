@@ -17,6 +17,8 @@ test("처리 대기에서 바로 열림 → 받기로 한 날과 통화 내용�
   await start(page);
   await page.goto("/dashboard");
   await expect(page.getByTestId("pending-collect").locator("b")).toHaveText("1");
+  // 대표가 첫 화면에서 이달 들어올 돈을 본다 (D-126)
+  await expect(page.getByTestId("kpi-outstanding")).toContainText(/이달 받기로 한 돈 .*약속일 지남/);
   await page.getByTestId("pending-collect").click();
   await expect(page).toHaveURL(/\/finance#collect$/);
   const board = page.getByTestId("collect-board");

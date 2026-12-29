@@ -156,7 +156,8 @@ function ReviewModal({ db, entry, decision, onClose }: { db: DemoDB; entry: Cost
       footer={
         <>
           <Button onClick={onClose}>취소</Button>
-          <Button variant={decision === "approve" ? "cta" : "danger"} onClick={save} loading={busy} data-testid="review-confirm">
+          {/* 금액을 못 읽으면 현장이 적은 금액 그대로 승인되던 것 — 읽을 수 있을 때만 (D-126) */}
+          <Button variant={decision === "approve" ? "cta" : "danger"} onClick={save} loading={busy} disabled={decision === "approve" && !(toWon(amount) > 0)} data-testid="review-confirm">
             {decision === "approve" ? "승인" : "반려"}
           </Button>
         </>

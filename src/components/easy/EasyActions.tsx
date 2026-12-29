@@ -2,7 +2,8 @@
 
 /** 본사 요청 (= 본사 화면의 '조치') — 현장 직원용 쉬운 화면 */
 import { useState } from "react";
-import { Camera, CircleCheck, ClipboardList, MessageSquarePlus, Play, Wand2, X } from "lucide-react";
+import Link from "next/link";
+import { AlertCircle, Camera, CircleCheck, ClipboardList, MessageSquarePlus, Play, Wand2, X } from "lucide-react";
 import { useMe } from "@/lib/data/hooks";
 import { run } from "@/lib/data/store";
 import { IS_LIVE } from "@/lib/mode";
@@ -33,6 +34,8 @@ export function EasyActions() {
   // 끝낸 일은 최근에 끝낸 것부터 (오래된 시연 지시가 맨 위에 오던 문제 · D-69 점검 반영)
   const lastAt = (w: (typeof orders)[number]) => w.history.at(-1)?.at ?? w.createdAt;
   const ordersDone = orders.filter((w) => ["done", "confirmed"].includes(w.status)).sort((a, b) => lastAt(b).localeCompare(lastAt(a)));
+  // 되물은 보고도 본사 요청이다 — ‘요청이 없어요’라고 하던 문제 (D-126)
+  const reworks = db.reports.filter((r) => r.createdBy === userId && r.status !== "voided" && r.review?.status === "returned");
   const woList = tab === "open" ? ordersOpen : ordersDone;
   return (
     <div className="mx-auto w-full max-w-xl space-y-5 px-4 pb-8 pt-5" data-testid="easy-actions">
@@ -40,7 +43,7 @@ export function EasyActions() {
       <div className="grid grid-cols-2 gap-2.5" role="tablist" aria-label="요청 보기">
         {(
           [
-            ["open", `해야 할 일 ${open.length + ordersOpen.length}`],
+            ["open", `해야 할 일 ${open.length + ordersOpen.length + reworks.length}`],
             ["done", `끝낸 일 ${done.length + ordersDone.length}`],
           ] as const
         ).map(([v, label]) => (
@@ -49,6 +52,15 @@ export function EasyActions() {
           </button>
         ))}
       </div>
+      {tab === "open" && reworks.length > 0 && (
+        <Link href="/my#my-reports" className="press flex min-h-[4.4rem] items-center gap-3 rounded-2xl border-2 border-err/40 bg-err-bg px-4 py-3" data-testid="actions-returned">
+          <AlertCircle size={28} className="shrink-0 text-err" aria-hidden />
+          <span className="min-w-0">
+            <span className="block text-[1.12rem] font-extrabold">보완할 보고 {reworks.length}건</span>
+            <span className="block text-[1rem] text-ink-2">{reworks[0].review?.note}</span>
+          </span>
+        </Link>
+      )}
       {woList.length > 0 && (
         <ul className="space-y-3.5" data-testid="wo-list">
           {woList.map((w) => (
@@ -58,7 +70,7 @@ export function EasyActions() {
           ))}
         </ul>
       )}
-      {list.length === 0 && woList.length > 0 ? null : list.length === 0 ? (
+      {list.length === 0 && (woList.length > 0 || (tab === "open" && reworks.length > 0)) ? null : list.length === 0 ? (
         <div className="rounded-2xl border-2 border-line bg-surface px-5 py-8 text-center">
           <ClipboardList size={36} className="mx-auto text-ink-3" aria-hidden />
           <p className="mt-2 text-[1.2rem] font-bold">{tab === "open" ? "지금 해야 할 요청이 없어요" : "끝낸 요청이 없어요"}</p>
