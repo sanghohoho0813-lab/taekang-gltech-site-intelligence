@@ -1640,6 +1640,11 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(page.getByTestId("statement-doc")).not.toContainText("DEMO");
     await expect(page.getByTestId("statement-to-name")).toHaveText("○○건설(주) 귀중");
     await expect(page).toHaveTitle(/^거래처내역서_○○건설\(주\)_/);
+    // 이 기성의 청구서 (D-114) — 서버에 저장된 값 그대로
+    await page.goto(`/finance/invoice?id=${bill.id}`);
+    await expect(page.getByTestId("invoice-pay")).toContainText("일금 사천팔백사십만원정 (₩48,400,000)");
+    await expect(page.getByTestId("invoice-doc")).toContainText("○○건설(주) 귀중");
+    await expect(page.getByTestId("invoice-doc")).not.toContainText(/DEMO|비밀연락내용/);
     // 활동 이력에는 ‘기록했다’만
     expect(JSON.stringify(db.activityLogs)).not.toContain("비밀연락내용");
     const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
@@ -1649,6 +1654,9 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
       expect(JSON.stringify(await st(who))).not.toContain("비밀연락내용");
       await who.goto("/finance/statement");
       await expect(who.getByTestId("statement-doc")).toHaveCount(0);
+      await who.goto(`/finance/invoice?id=${bill.id}`);
+      await expect(who.locator("body")).not.toContainText("48,400,000");
+      await expect(who.getByTestId("invoice-doc")).toHaveCount(0);
     }
     // 뒤 시험에 남지 않게 되돌린다
     expect((await cmd(page, "voidMoneyRecord", { kind: "billing", id: bill.id, reason: "시험 정리" })).status()).toBe(200);

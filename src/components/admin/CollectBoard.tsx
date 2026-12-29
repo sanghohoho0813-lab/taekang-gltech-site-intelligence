@@ -200,6 +200,11 @@ export function CollectModal({ db, target, site, unpaid, habit, onClose }: { db:
           text={collectMessage({ company: db.company.name, site: site.name, since, ...facts, retention: !bill, due: due || undefined, today: todayIso() })}
           note={facts.clear ? undefined : "이 현장은 입금이 어느 기성 것인지 기록만으로 분명하지 않아, 현장 전체의 남은 금액으로 적었습니다."}
         />
+        {bill && (
+          <Link href={`/finance/invoice?id=${encodeURIComponent(bill.id)}`} className="flex min-h-9 items-center gap-1.5 text-[0.82rem] font-semibold text-theme-ink underline-offset-2 hover:underline" data-testid="collect-to-invoice">
+            <FileText size={15} aria-hidden /> 이 기성의 청구서
+          </Link>
+        )}
         {clientKey(site) && (
           <Link href={`/finance/statement?${new URLSearchParams({ client: clientKey(site) })}`} className="inline-flex min-h-9 items-center gap-1.5 text-[0.82rem] font-semibold text-theme-ink underline-offset-2 hover:underline" data-testid="collect-to-statement">
             <FileText size={15} aria-hidden /> 이 거래처에 보낼 내역서 (기성·입금·잔액)

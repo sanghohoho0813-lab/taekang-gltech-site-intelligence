@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
 import { FilePlus2, FileSignature, TrendingUp, Wallet } from "lucide-react";
 import { useMe, useFinancials, userLabel } from "@/lib/data/hooks";
@@ -210,6 +211,9 @@ function BillingHistory({ db }: { db: DemoDB }) {
             </span>
             <span className="flex shrink-0 items-center gap-1">
               <b className="num">{fmtMan(b.amount)}</b>
+              <Link href={`/finance/invoice?id=${encodeURIComponent(b.id)}`} className="press inline-flex min-h-9 items-center rounded-md px-1.5 text-[0.74rem] font-semibold text-theme-ink hover:bg-surface-2" data-testid="billing-invoice" aria-label={`${db.sites.find((s) => s.id === b.siteId)?.shortName ?? ""} ${b.round ? `${b.round}차 ` : ""}기성 청구서`}>
+                청구서
+              </Link>
               <VoidMoneyButton db={db} kind="billing" rec={b} />
             </span>
           </li>
