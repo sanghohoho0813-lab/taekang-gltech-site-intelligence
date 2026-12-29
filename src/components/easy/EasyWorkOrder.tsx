@@ -5,7 +5,7 @@ import { useState } from "react";
 import { Camera, CircleCheck, Phone, Play, ThumbsUp, X } from "lucide-react";
 import { run } from "@/lib/data/store";
 import type { DemoDB, WorkOrder } from "@/lib/domain/types";
-import { todayIso } from "@/lib/domain/format";
+import { manTyping, todayIso } from "@/lib/domain/format";
 import { cx } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
 import { useToast } from "@/components/ui/Toast";
@@ -162,7 +162,7 @@ function FinishModal({ wo, onClose }: { wo: WorkOrder; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const note = [...picked, text.trim()].filter(Boolean).join(", ");
-  const qty = qtyN ? `${qtyN}${unit}` : "";
+  const qty = Number(qtyN) > 0 ? `${Number(qtyN)}${unit}` : "";
   const ok = !!note || !!qty || photos.length > 0;
   const save = async () => {
     if (!ok || busy) return;
@@ -211,7 +211,7 @@ function FinishModal({ wo, onClose }: { wo: WorkOrder; onClose: () => void }) {
         <div className="space-y-2">
           <p className="text-[1.1rem] font-bold">작업량 <span className="font-semibold text-ink-2">(있으면)</span></p>
           <div className="flex items-center gap-2">
-            <input inputMode="numeric" value={qtyN} onChange={(e) => setQtyN(e.target.value.replace(/[^\d.]/g, "").slice(0, 6))} aria-label="작업량 숫자" className="num h-[3.6rem] w-28 rounded-2xl border-2 border-line-strong px-3 text-right text-[1.4rem] font-extrabold" data-testid="wo-qty" />
+            <input inputMode="decimal" value={qtyN} onChange={(e) => setQtyN(manTyping(e.target.value, 6))} aria-label="작업량 숫자" className="num h-[3.6rem] w-28 rounded-2xl border-2 border-line-strong px-3 text-right text-[1.4rem] font-extrabold" data-testid="wo-qty" />
             <div className="flex flex-wrap gap-1.5">
               {UNITS.map((u) => (
                 <button key={u} type="button" onClick={() => setUnit(u)} aria-pressed={unit === u} className={cx("press h-12 min-w-12 rounded-xl border-2 px-2.5 text-[1.05rem] font-bold", unit === u ? "border-active bg-active-soft" : "border-line-strong")}>

@@ -567,6 +567,10 @@ test("지시·확인 왕복 (계약 검수 S2·S3): 작업지시 접수·완료 
   await expect(urgent).toHaveAttribute("data-status", "received");
   await urgent.getByTestId("wo-complete").click();
   await page.getByTestId("wo-result-chip").first().click();
+  // 소수도 적을 수 있다 — 점이 있는 숫자판, 점은 하나만 (D-130)
+  await expect(page.getByTestId("wo-qty")).toHaveAttribute("inputmode", "decimal");
+  await page.getByTestId("wo-qty").pressSequentially("12.5.5");
+  await expect(page.getByTestId("wo-qty")).toHaveValue("12.55");
   await page.getByTestId("wo-qty").fill("3");
   await page.getByTestId("wo-photo").setInputFiles({ name: "done.png", mimeType: "image/png", buffer: png });
   await page.getByTestId("wo-finish-send").click();
