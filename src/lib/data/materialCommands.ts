@@ -9,6 +9,7 @@ import type { DemoDB, MaterialItem, MaterialMove, MaterialMoveKind } from "@/lib
 import { fmtQty, materialRows, MOVE_LABEL, roundQty } from "@/lib/domain/material";
 import { todayIso } from "@/lib/domain/format";
 import { uid } from "@/lib/domain/ids";
+import { CLASH_MESSAGE, EditMerge } from "@/lib/domain/mergeEdit";
 import { CommandError, claimKey, clone, log, nowIso, requireSite, touch, validPhoto, type Ctx } from "./commands";
 import { sentLaterAt } from "./attendanceCommands";
 
@@ -26,9 +27,43 @@ export interface MaterialItemInput {
   archived?: boolean;
 }
 
-export function setSiteMaterials(db0: DemoDB, input: { siteId: string; items: MaterialItemInput[] }, ctx: Ctx) {
-  const site0 = requireSite(db0, input.siteId);
+export interface SetSiteMaterialsInput {
+  siteId: string;
+  items: MaterialItemInput[];
+  /** 창을 연 때의 품목 — 그 사이 다른 사람이 더한 품목을 지우거나 고친 수량을 되돌리지 않게 (D-131) */
+  seen?: MaterialItemInput[];
+  confirmed?: Record<string, string>;
+}
+
+/** 창을 연 사이 다른 사람이 바꾼 품목을 합친다 (D-131) */
+function mergeMaterials(now: MaterialItem[], input: SetSiteMaterialsInput): MaterialItemInput[] {
   const items = Array.isArray(input.items) ? input.items : [];
+  if (!Array.isArray(input.seen)) return items;
+  const m = new EditMerge(input.confirmed);
+  const was = new Map(input.seen.map((i) => [i?.id, i]));
+  const cur = new Map(now.map((i) => [i.id, i]));
+  const merged = items.map((it, i) => {
+    const a = it?.id ? was.get(it.id) : undefined;
+    const b = it?.id ? cur.get(it.id) : undefined;
+    if (!a || !b) return it;
+    const text = (v: string) => `‘${v}’`;
+    return {
+      ...it,
+      name: m.pick(`items.${i}.name`, typeof it.name === "string" ? it.name.trim() : it.name, a.name, b.name, text),
+      unit: m.pick(`items.${i}.unit`, typeof it.unit === "string" ? it.unit.trim() : it.unit, a.unit, b.unit, text),
+      plannedQty: m.pick(`items.${i}.plannedQty`, it.plannedQty, a.plannedQty, b.plannedQty, (v) => fmtQty(v, b.unit)),
+      archived: !!a.archived === !!it.archived ? !!b.archived : !!it.archived,
+    };
+  });
+  const sent = new Set(items.map((i) => i?.id));
+  const added = now.filter((i) => !was.has(i.id) && !sent.has(i.id));
+  if (m.clashed) throw new CommandError(CLASH_MESSAGE, "VALIDATION", m.clashes);
+  return [...merged, ...added];
+}
+
+export function setSiteMaterials(db0: DemoDB, input: SetSiteMaterialsInput, ctx: Ctx) {
+  const site0 = requireSite(db0, input.siteId);
+  const items = mergeMaterials(site0.materials ?? [], input);
   const errors: Record<string, string> = {};
   if (items.length > MATERIAL_LIMITS.items) errors.items = `품목은 ${MATERIAL_LIMITS.items}개까지`;
   const seen = new Set<string>();

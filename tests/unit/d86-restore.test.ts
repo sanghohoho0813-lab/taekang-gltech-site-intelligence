@@ -18,6 +18,7 @@ const { restoreCompany, readBackup, prepareRestore } = await import("@/server/re
 const { photoBackupStatus, restorePhotos } = await import("@/server/photoBackup");
 const { storageUse } = await import("@/server/storage");
 const { forgetState } = await import("@/server/stateCache");
+const { COLLECTIONS } = await import("@/server/state");
 const { ForbiddenError } = await import("@/server/authz");
 const { CommandError } = await import("@/lib/data/commands");
 const { DEMO_SCENARIO } = await import("@/lib/data/demoScenario");
@@ -78,6 +79,13 @@ beforeAll(async () => {
     reason: "design_change",
     photos: [{ dataUrl: `data:image/jpeg;base64,${JPG_B64}`, caption: "타설 전" }],
   });
+  // 최근 기능의 자료도 백업에 실려 돌아오는지 (D-131) — 받기로 한 날·연락 기록, 뗀 돈, 자재 품목, 하자보증, 팀 단가, 잔여예상 이력
+  await svc.executeCommand(ceo, "addBilling", { siteId: "site-b", amount: 50_000_000, billedDate: today, idempotencyKey: "d131-b" });
+  const bill = (await svc.getView(ceo)).db.billings.find((b) => b.amount === 50_000_000 && b.billedDate === today)!;
+  await svc.executeCommand(ceo, "noteCollection", { billingId: bill.id, note: "경리팀 통화 — 말일 입금 예정", dueDate: kstDaysAgo(-20), idempotencyKey: "d131-n" });
+  await svc.executeCommand(ceo, "addPayment", { siteId: "site-b", amount: 40_000_000, receivedDate: today, withheld: { kind: "retention", amount: 2_000_000, note: "유보금 5%" }, idempotencyKey: "d131-p" });
+  await svc.executeCommand(ceo, "setSiteWarranty", { siteId: "site-b", months: 24, note: "계약서 12조" });
+  await svc.executeCommand(ceo, "setCompanySettings", { teamRateEdits: [{ team: "유리팀", dayRate: 235_000 }] });
   // 퇴사자 1명 (비활성) — 복원 뒤에도 비활성이어야 한다
   await svc.updateMember(ceo, "u-field2", { active: false });
   sourceView = (await svc.getView(ceo)).db;
@@ -140,6 +148,10 @@ describe("D-86 백업 파일로 시작 (빈 시스템 복원)", () => {
       expect((v[k] as unknown[] | undefined)?.length ?? 0, k).toBe((sourceView[k] as unknown[] | undefined)?.length ?? 0);
     }
     expect(JSON.stringify(v.costEntries)).toBe(JSON.stringify(sourceView.costEntries));
+    // 모든 자료 묶음이 한 글자도 다르지 않다 (단말기 비밀값·활동 이력의 복원 기록만 다름 · D-131)
+    for (const k of Object.keys(COLLECTIONS) as (keyof DemoDB)[]) if (k !== "kiosks" && k !== "activityLogs") expect(v[k] ?? [], k).toEqual(sourceView[k] ?? []);
+    expect(v.billings.find((b) => b.amount === 50_000_000)?.dueDate).toBe(kstDaysAgo(-20));
+    expect(v.settings?.teamRates).toEqual(sourceView.settings?.teamRates);
     expect(v.baseline).toEqual(sourceView.baseline);
     // 돈: 현장별 예상이익·누계, 회사 합계, 월 마감, 점검
     for (const s of sourceView.sites) expect(siteFinancials(v, s.id), s.id).toEqual(siteFinancials(sourceView, s.id));

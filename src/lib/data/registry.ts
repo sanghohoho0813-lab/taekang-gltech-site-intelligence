@@ -48,7 +48,8 @@ const voidLinkedLabel = (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => {
 };
 const contractLabel = (db: DemoDB, siteId: string, a: A.SaveSiteInput) => {
   const before = db.contracts.find((c) => c.siteId === siteId)?.contractAmount;
-  return before !== undefined && a.id === siteId && before !== a.contractAmount ? `원 계약 변경 ${fmtMan(before)} → ${fmtMan(a.contractAmount)}` : "현장 정보 수정";
+  // 내가 손대지 않은 계약금액은 저장할 때 지금 값을 지킨다 (D-131)
+  return before !== undefined && a.id === siteId && before !== a.contractAmount && a.seen?.contractAmount !== a.contractAmount ? `원 계약 변경 ${fmtMan(before)} → ${fmtMan(a.contractAmount)}` : "현장 정보 수정";
 };
 
 export const COMMANDS = {
@@ -87,7 +88,7 @@ export const COMMANDS = {
   voidMoneyRecord: (db: DemoDB, a: MN.VoidMoneyInput, ctx: Ctx) => R(db, MN.voidMoneyRecord(db, a, ctx), ctx, () => voidLinkedLabel(db, a, ctx), undefined, [(a?.kind === "billing" ? db.billings : db.payments).find((x) => x.id === a?.id)?.siteId]),
   // 받을 돈 챙기기 (D-111) — 받기로 한 날·연락 기록만. 금액은 그대로라 이익 기록 없음
   noteCollection: (db: DemoDB, a: MN.NoteCollectionInput, ctx: Ctx) => MN.noteCollection(db, a, ctx),
-  setThresholds: (db: DemoDB, a: RiskThresholds, ctx: Ctx) => C.setThresholds(db, a, ctx),
+  setThresholds: (db: DemoDB, a: Partial<RiskThresholds>, ctx: Ctx) => C.setThresholds(db, a, ctx),
   importCostRows: (db: DemoDB, a: { rows: C.CsvCostRow[]; idempotencyKey: string }, ctx: Ctx) => R(db, C.importCostRows(db, a.rows, a.idempotencyKey, ctx), ctx, "원가 가져오기"),
   importData: (db: DemoDB, a: I.ImportDataInput, ctx: Ctx) => R(db, I.importData(db, a, ctx), ctx, "자료 가져오기"),
   undoImport: (db: DemoDB, a: { batchId: string }, ctx: Ctx) => R(db, I.undoImport(db, a, ctx), ctx, "가져오기 취소"),
@@ -119,7 +120,7 @@ export const COMMANDS = {
   confirmQr: (db: DemoDB, a: { siteId: string; qrToken: string }, ctx: Ctx) => T.confirmQr(db, a, ctx),
   reportCrew: (db: DemoDB, a: T.CrewInput, ctx: Ctx) => T.reportCrew(db, a, ctx),
   // 자재 반입·설치 수량 (D-62) — 품목은 본사, 기록은 현장(담당 현장)·본사, 취소는 현장 본인 것만
-  setSiteMaterials: (db: DemoDB, a: { siteId: string; items: M.MaterialItemInput[] }, ctx: Ctx) => M.setSiteMaterials(db, a, ctx),
+  setSiteMaterials: (db: DemoDB, a: M.SetSiteMaterialsInput, ctx: Ctx) => M.setSiteMaterials(db, a, ctx),
   setSiteWarranty: (db: DemoDB, a: A.WarrantyInput, ctx: Ctx) => A.setSiteWarranty(db, a, ctx),
   recordMaterial: (db: DemoDB, a: M.MaterialMoveInput, ctx: Ctx) => M.recordMaterial(db, a, ctx),
   voidMaterialMove: (db: DemoDB, a: { moveId: string; reason: string }, ctx: Ctx) => M.voidMaterialMove(db, a, ctx),

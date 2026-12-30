@@ -473,6 +473,11 @@ html.tk-scroll-lock {
   main#main {
     min-height: 0 !important;
   }
+  /* 카드 제목만 앞장 끝에 남고 표가 다음 장으로 넘어가지 않게 (D-131) */
+  .card-head {
+    break-inside: avoid;
+    break-after: avoid;
+  }
   /* 가로 스크롤 표는 용지 폭에 맞춰 줄여서 잘리지 않게 */
   main [role="region"][tabindex] {
     overflow: visible !important;

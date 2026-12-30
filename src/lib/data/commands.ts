@@ -30,7 +30,8 @@ import type {
 import { worksOnSite } from "@/lib/domain/types";
 import { siteFinancials, type SiteFinancials } from "@/lib/domain/calc";
 import { ACTION_STATUS_LABEL, CATEGORY_LABEL, COST_CATEGORIES, PARTNER_STATUS_LABEL, PARTNER_TYPE_LABEL, REASON_LABEL } from "@/lib/domain/labels";
-import { fmtEok, fmtMan, fmtPct, todayIso } from "@/lib/domain/format";
+import { fmtEok, fmtMan, fmtPct, fmtWon, todayIso } from "@/lib/domain/format";
+import { CLASH_MESSAGE, EditMerge } from "@/lib/domain/mergeEdit";
 import { shiftDate } from "@/lib/domain/attendance";
 import { collectDueError } from "@/lib/domain/collections";
 import { DECISION_METHOD } from "@/lib/domain/risk";
@@ -513,10 +514,40 @@ export function voidReport(db0: DemoDB, reportId: string, ctx: Ctx) {
   return { db, result: { before, after } };
 }
 
+export interface CostPatch {
+  amount: number;
+  category: CostCategory;
+  note: string;
+  forecastImpact?: Exclude<ForecastImpact, "baseline">;
+  reason?: CostReason;
+  team?: string | null;
+  date?: string;
+}
+
+/** 수정 창을 연 사이 다른 사람이 바꾼 칸을 합친다 — 본사가 확정한 금액을 옛 금액으로 되돌리지 않게 (D-131) */
+function mergeCostPatch(e: CostEntry, sent: CostPatch & { seen?: CostPatch; confirmed?: Record<string, string> }): CostPatch {
+  const { seen, confirmed, ...mine } = sent;
+  if (!seen || typeof seen !== "object") return mine;
+  const m = new EditMerge(confirmed);
+  const out: CostPatch = {
+    ...mine,
+    amount: m.pick("amount", mine.amount, seen.amount, e.amount, fmtWon),
+    category: m.pick("category", mine.category, seen.category, e.category, (v) => `‘${CATEGORY_LABEL[v]}’`),
+    note: m.pick("note", typeof mine.note === "string" ? mine.note.trim() : "", seen.note, e.note, (v) => (v ? `‘${v}’` : "비어 있음")),
+    ...(mine.date !== undefined ? { date: m.pick("date", mine.date, seen.date, e.date, (v) => v.replace(/-/g, ".")) } : {}),
+    ...(mine.team !== undefined ? { team: m.pick("team", mine.team ?? "", seen.team ?? "", e.team ?? "", (v) => (v ? `‘${v}’` : "팀 없음")) } : {}),
+    ...(mine.forecastImpact !== undefined && e.forecastImpact !== "baseline"
+      ? { forecastImpact: m.pick("impact", mine.forecastImpact, seen.forecastImpact, e.forecastImpact, (v) => (v === "additional" ? "‘추가 원가’" : "‘계획 안 집행’")) }
+      : {}),
+  };
+  if (m.clashed) throw new CommandError(CLASH_MESSAGE, "VALIDATION", m.clashes);
+  return out;
+}
+
 export function editCostEntry(
   db0: DemoDB,
   entryId: string,
-  patch: { amount: number; category: CostCategory; note: string; forecastImpact?: Exclude<ForecastImpact, "baseline">; reason?: CostReason; team?: string | null; date?: string },
+  sent: CostPatch & { seen?: CostPatch; confirmed?: Record<string, string> },
   ctx: Ctx,
 ) {
   const db = clone(db0);
@@ -524,6 +555,7 @@ export function editCostEntry(
   if (!e) throw new CommandError("원가 이벤트를 찾을 수 없습니다.", "NOT_FOUND");
   if (e.status !== "active" && e.status !== "pending") throw new CommandError("무효·반려된 원가는 수정할 수 없습니다.", "STATE");
   if (e.source === "SEED") throw new CommandError("시스템 시작 전 발생원가는 수정할 수 없습니다.", "STATE");
+  const patch = mergeCostPatch(e, sent);
   validateAmount(patch.amount);
   if (!COST_CATEGORIES.includes(patch.category)) throw new CommandError("비용 항목을 선택해주세요.");
   if (patch.reason !== undefined && !(patch.reason in REASON_LABEL)) throw new CommandError("비용 발생 사유를 다시 골라 주세요.", "VALIDATION", { reason: "사유 확인" });
@@ -1128,13 +1160,14 @@ export function addBilling(db0: DemoDB, input: { siteId: string; amount: number;
 
 // 입금 등록은 moneyCommands.addPayment (D-89 — 발주처가 뗀 유보금·공제와 함께)
 
-export function setThresholds(db0: DemoDB, t: RiskThresholds, ctx: Ctx) {
+export function setThresholds(db0: DemoDB, t: Partial<RiskThresholds>, ctx: Ctx) {
   const vals = Object.values(t);
   if (vals.some((v) => typeof v !== "number" || !Number.isFinite(v) || v < 0 || v > 365)) throw new CommandError("기준값은 0~365 범위 숫자");
   // 0이면 차이가 조금만 있어도 모든 현장이 ‘경고’가 된다 (리뷰 반영 D-63)
   if (t.billingLagPp !== undefined && t.billingLagPp < 1) throw new CommandError("공정 대비 기성 청구 지연 기준은 1%p 이상");
   const db = clone(db0);
-  db.thresholds = { ...t };
+  // 고친 기준만 받아도 나머지는 그대로 (D-131)
+  db.thresholds = { ...db.thresholds, ...t };
   log(db, ctx, "settings", "위험 판단 기준(DEMO) 변경");
   touch(db, ctx);
   return { db, result: {} };

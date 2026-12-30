@@ -430,6 +430,7 @@ function ThresholdForm({ thresholds }: { thresholds: RiskThresholds }) {
   // 이전에 저장된 기준에는 ‘기성 청구 지연’이 없을 수 있다 (D-62 · 기본 10%p)
   const withDefaults = { billingLagPp: 10, ...thresholds };
   const [t, setT] = useState(withDefaults);
+  const [seen, setSeen] = useState<RiskThresholds>(withDefaults);
   const fields: { k: keyof RiskThresholds; label: string; unit: string }[] = [
     { k: "targetMarginPct", label: "목표 이익률", unit: "%" },
     { k: "marginDropPp", label: "이익률 하락 경고", unit: "%p" },
@@ -455,7 +456,9 @@ function ThresholdForm({ thresholds }: { thresholds: RiskThresholds }) {
           variant="cta"
           onClick={async () => {
             try {
-              await run("setThresholds", t);
+              // 고친 기준만 — 그 사이 다른 사람이 바꾼 기준을 되돌리지 않게 (D-131)
+              await run("setThresholds", Object.fromEntries(Object.entries(t).filter(([k, v]) => v !== seen[k as keyof RiskThresholds])));
+              setSeen(t);
               toast.push({ tone: "ok", title: "위험 판단 기준을 저장했습니다", desc: "모든 위험 신호가 새 기준으로 다시 계산됩니다." });
             } catch (e) {
               toast.push({ tone: "err", title: e instanceof Error ? e.message : "실패" });

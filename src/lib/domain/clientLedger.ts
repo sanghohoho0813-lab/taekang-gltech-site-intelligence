@@ -214,9 +214,11 @@ export function ledgerWorkbook(db: DemoDB, l: ClientLedger, now = new Date(), to
     ["", ""],
     ["알림", "금액은 공급가액(부가세 별도) 원입니다. 저희 장부 기준이며 세금계산서가 아닙니다."],
   ];
+  // 거래처가 보는 표 — 긴 현장 이름이 옆 칸에 가려 잘리지 않게 (한글은 두 칸 · D-131)
+  const siteWidth = Math.min(64, Math.max(34, ...rows.map((r) => [...r[1]].reduce((a, c) => a + (c > "\u0fff" ? 2 : 1), 2))));
   const sheets: SheetSpec[] = [
     { name: "요약", rows: summary, widths: [30, 44], wrap: true },
-    { name: "날짜순 내역", rows, header: true, widths: [12, 34, 8, 24, 16, 16, 14, 18, 20], textCols: [1, 2, 3] },
+    { name: "날짜순 내역", rows, header: true, widths: [12, siteWidth, 8, 24, 16, 16, 14, 18, 20], textCols: [1, 2, 3] },
     ...(l.retentions.length ? [{ name: "유보금", rows: [["뗀 날", "현장", "남은 유보금", "받을 예정일"], ...l.retentions.map((r) => [r.date, r.site.name, n(r.left), r.dueDate ?? "정하지 않음"])], header: true, widths: [12, 34, 16, 14], textCols: [1] }] : []),
   ];
   const ok = l.opening + col(4) - col(5) - col(6) === l.closing && l.closing === l.sites.reduce((s, x) => s + outstandingOn(db, x.id, l.to), 0);

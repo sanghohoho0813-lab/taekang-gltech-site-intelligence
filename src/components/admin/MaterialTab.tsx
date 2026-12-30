@@ -198,6 +198,9 @@ function SetupModal({ site, db, onClose, onSaved }: { site: Site; db: DemoDB; on
     const now = (site.materials ?? []).map((i) => ({ id: i.id, name: i.name, unit: i.unit, planned: String(i.plannedQty || ""), archived: i.archived }));
     return now.length ? now : [{ name: "", unit: "개", planned: "" }];
   });
+  // 창을 연 때의 품목 — 그 사이 다른 사람이 더하거나 고친 것을 지키게 (D-131)
+  const [seen] = useState(() => (site.materials ?? []).map((i) => ({ ...i })));
+  const [confirmed, setConfirmed] = useState<Record<string, string>>({});
   const [errs, setErrs] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const set = (i: number, patch: Partial<Draft>) => setRows((r) => r.map((x, j) => (j === i ? { ...x, ...patch } : x)));
@@ -209,9 +212,10 @@ function SetupModal({ site, db, onClose, onSaved }: { site: Site; db: DemoDB; on
       const sent = rows.map((r, i) => ({ r, i })).filter(({ r }) => r.id || r.name.trim());
       const items = sent.map(({ r }) => ({ ...(r.id ? { id: r.id } : {}), name: r.name, unit: r.unit, plannedQty: r.planned.trim() ? Number(r.planned.replace(/,/g, "")) : 0, ...(r.archived ? { archived: true } : {}) }));
       try {
-        await run("setSiteMaterials", { siteId: site.id, items });
+        await run("setSiteMaterials", { siteId: site.id, items, seen, confirmed });
       } catch (e) {
         if (!(e instanceof CommandError)) throw e;
+        setConfirmed(e.fieldErrors);
         const mapped = Object.fromEntries(Object.entries(e.fieldErrors).map(([k, v]) => [k.replace(/^items\.(\d+)\./, (_, n) => `items.${sent[Number(n)]?.i ?? n}.`), v]));
         throw new CommandError(e.message, e.code, mapped);
       }

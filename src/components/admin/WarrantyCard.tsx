@@ -85,6 +85,8 @@ function WarrantyModal({ site, onClose }: { site: Site; onClose: () => void }) {
   const [months, setMonths] = useState(String(site.warranty?.months ?? ""));
   const [completed, setCompleted] = useState(site.warranty?.completedDate ?? "");
   const [note, setNote] = useState(site.warranty?.note ?? "");
+  const [seenAt] = useState(site.warranty?.setAt ?? null);
+  const [confirmed, setConfirmed] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [askClear, setAskClear] = useState(false);
@@ -93,11 +95,12 @@ function WarrantyModal({ site, onClose }: { site: Site; onClose: () => void }) {
   const save = async (clear = false) => {
     setBusy(true);
     try {
-      await run("setSiteWarranty", clear ? { siteId: site.id, clear: true } : { siteId: site.id, months: Number(months), completedDate: completed || undefined, note });
+      await run("setSiteWarranty", clear ? { siteId: site.id, clear: true, seenAt, confirmed } : { siteId: site.id, months: Number(months), completedDate: completed || undefined, note, seenAt, confirmed });
       toast.push({ tone: "ok", title: clear ? "하자보증 정보를 지웠습니다" : "하자보증을 저장했습니다" });
       onClose();
     } catch (e) {
       const fe = (e as { fieldErrors?: Record<string, string> }).fieldErrors;
+      setConfirmed(fe ?? {});
       if (fe && Object.keys(fe).length) setErrors(fe);
       else toast.push({ tone: "err", title: errorMessage(e, "저장하지 못했습니다.") });
     } finally {

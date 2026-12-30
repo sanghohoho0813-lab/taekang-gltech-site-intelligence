@@ -19,12 +19,21 @@ export function SettingsAdmin({ db }: { db: DemoDB }) {
   const [name, setName] = useState(db.company.name);
   const [phone, setPhone] = useState(s.helpPhone ?? "");
   const [publicPhone, setPublicPhone] = useState(s.publicPhone ?? "");
+  // 고친 칸만 보낸다 — 창을 열어 둔 사이 다른 사람이 바꾼 설정을 되돌리지 않게 (D-131)
+  const [seen, setSeen] = useState({ approval, rate, name, phone, publicPhone });
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await run("setCompanySettings", { costApproval: approval, laborDayRate: toWon(rate), companyName: name, helpPhone: phone, publicPhone });
+      await run("setCompanySettings", {
+        ...(approval !== seen.approval ? { costApproval: approval } : {}),
+        ...(rate !== seen.rate ? { laborDayRate: toWon(rate) } : {}),
+        ...(name !== seen.name ? { companyName: name } : {}),
+        ...(phone !== seen.phone ? { helpPhone: phone } : {}),
+        ...(publicPhone !== seen.publicPhone ? { publicPhone } : {}),
+      });
+      setSeen({ approval, rate, name, phone, publicPhone });
       setErrors({});
       toast.push({ tone: "ok", title: "운영 설정을 저장했습니다" });
     } catch (e) {

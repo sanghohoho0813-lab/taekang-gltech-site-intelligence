@@ -97,7 +97,7 @@ export function BriefText({ children, scope, className, testId }: { children: Re
 export function CardHeader({ title, sub, subFull, right, className }: { title: ReactNode; sub?: ReactNode; subFull?: boolean; right?: ReactNode; className?: string }) {
   const subCls = "text-[0.82rem] text-ink-3";
   return (
-    <div className={cx("flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-4 pb-3", className)}>
+    <div className={cx("card-head flex flex-wrap items-start justify-between gap-x-3 gap-y-2 px-5 pt-4 pb-3", className)}>
       <div className="min-w-[min(100%,11rem)] flex-1 @min-[760px]/shell:min-w-[min(100%,13rem)]">
         <h2 className="text-[1.05rem] font-bold text-ink leading-snug">{title}</h2>
         {sub && (

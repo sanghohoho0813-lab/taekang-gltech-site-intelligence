@@ -159,6 +159,8 @@ export function CostEntryList({ db, entries, showSite = false, emptyText = "입�
   );
 }
 
+const CLASH_LABEL: Record<string, string> = { amount: "금액", category: "항목", note: "메모", date: "발생일", team: "팀", impact: "비용 성격" };
+
 function EditCostModal({ entry, onClose, canSeeMoney }: { entry: CostEntry; onClose: () => void; canSeeMoney: boolean }) {
   const toast = useToast();
   const { db } = useMe();
@@ -171,6 +173,9 @@ function EditCostModal({ entry, onClose, canSeeMoney }: { entry: CostEntry; onCl
   const [impact, setImpact] = useState(entry.forecastImpact === "baseline" ? "additional" : entry.forecastImpact);
   const [reason, setReason] = useState(entry.reason);
   const [error, setError] = useState("");
+  // 창을 연 때의 값 — 그 사이 다른 사람이 바꾼 칸을 되돌리지 않게 (D-131)
+  const [seen] = useState(() => ({ amount: entry.amount, category: entry.category, note: entry.note, team: entry.team ?? null, date: entry.date, ...(entry.forecastImpact !== "baseline" ? { forecastImpact: entry.forecastImpact } : {}) }));
+  const [clash, setClash] = useState<Record<string, string>>({});
   const amount = wonOf(amountText);
   return (
     <Modal
@@ -186,11 +191,12 @@ function EditCostModal({ entry, onClose, canSeeMoney }: { entry: CostEntry; onCl
             variant="cta"
             onClick={async () => {
               try {
-                const r = await run("editCostEntry", { entryId: entry.id, patch: { amount, category, note, forecastImpact: impact as "additional" | "within_forecast", ...(reason !== entry.reason ? { reason } : {}), ...(category === "labor" || category === "subcontract" ? { team: team.trim() || null } : {}), ...(canSeeMoney && date !== entry.date ? { date } : {}) } });
+                const r = await run("editCostEntry", { entryId: entry.id, patch: { amount, category, note, forecastImpact: impact as "additional" | "within_forecast", ...(reason !== entry.reason ? { reason } : {}), ...(category === "labor" || category === "subcontract" ? { team: team.trim() || null } : {}), ...(canSeeMoney && date !== entry.date ? { date } : {}), seen, confirmed: clash } });
                 toast.push({ tone: "ok", title: "원가를 수정했습니다", desc: canSeeMoney ? `예상 총원가 ${fmtEok(r.before.eac)} → ${fmtEok(r.after.eac)}` : undefined });
                 onClose();
               } catch (e) {
                 setError(e instanceof CommandError ? e.message : "수정 실패");
+                setClash(e instanceof CommandError ? e.fieldErrors : {});
               }
             }}
           >
@@ -201,6 +207,7 @@ function EditCostModal({ entry, onClose, canSeeMoney }: { entry: CostEntry; onCl
     >
       <div className="space-y-3">
         {db && <ClosedMonthHint db={db} date={entry.date} action="고치면" />}
+        {Object.entries(clash).map(([k, v]) => CLASH_LABEL[k] && <p key={k} className="rounded-lg bg-warn-bg px-3 py-2 text-[0.84rem] font-semibold text-ink" role="alert" data-testid="edit-clash">{CLASH_LABEL[k]}: {v}</p>)}
         {canSeeMoney && !entry.settle && (
           <Field label="발생일" htmlFor="e-date" hint={date !== entry.date ? `${entry.date} → ${date} · 그 달 원가로 옮겨집니다 (이력에 남음)` : "다음 달 몫이면 다음 달 날짜로 바꾸세요"}>
             <input id="e-date" type="date" className={inputCls} value={date} max={todayIso()} onChange={(e) => setDate(e.target.value)} data-testid="e-date" />

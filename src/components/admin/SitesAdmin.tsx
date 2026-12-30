@@ -11,6 +11,7 @@ import { fmtDate, fmtEok, fmtMan, fmtPct, fmtPp, todayIso, wonBad } from "@/lib/
 import { stagesWeightedPct } from "@/lib/domain/schedule";
 import { monthsText, warrantyEnd } from "@/lib/domain/warranty";
 import { uid } from "@/lib/domain/ids";
+import { KEPT_MESSAGE, siteSeen } from "@/lib/domain/mergeEdit";
 import { run } from "@/lib/data/store";
 import { CommandError } from "@/lib/data/commands";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, ProgressBar, cx, inputCls } from "@/components/ui/primitives";
@@ -133,6 +134,8 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
   const [startPct, setStartPct] = useState(0);
   const [stages, setStages] = useState<StageRow[]>(() => (site?.stages ?? []).map((s) => ({ key: s.id, ...s, base: s.progressPct })));
   const askPct = !site && f.status !== "completed" && !!f.startDate && f.startDate < todayIso() && !stages.some((s) => s.name.trim());
+  // 창을 연 때의 값 — 그 사이 다른 사람이 바꾼 칸을 옛 값으로 되돌리지 않게 함께 보낸다 (D-131)
+  const [seen] = useState(() => (site ? siteSeen(db, site) : undefined));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [key] = useState(() => uid("idem"));
@@ -169,16 +172,18 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
         startDate: f.startDate,
         endDate: f.endDate,
         signedDate: f.signedDate || undefined,
-        fieldUserId: f.fieldUserId || undefined,
-        managerUserId: f.managerUserId || undefined,
+        // ‘지정 안 함’도 그대로 보낸다 — 저장했다고 하고 예전 담당이 남던 문제 (D-131)
+        fieldUserId: f.fieldUserId,
+        managerUserId: f.managerUserId,
         contractAmount: Number.isFinite(contractNum) ? contractNum : 0,
         budgets: budgetNums,
         stages: stages.filter((s) => s.name.trim()).map(({ id, name, startDate, endDate, progressPct, base }) => ({ id, name, startDate, endDate, progressPct, ...(id && base !== undefined ? { basePct: base } : {}) })),
         ...(askWarrantyStart && wDone ? { warrantyCompletedDate: wDone } : {}),
         ...(askPct ? { progressPct: startPct } : {}),
         idempotencyKey: site ? undefined : key,
+        ...(seen ? { seen, confirmed: errors } : {}),
       });
-      toast.push({ tone: "ok", title: r.created ? "현장을 등록했습니다" : "현장 정보를 저장했습니다", desc: f.shortName });
+      toast.push({ tone: "ok", title: r.created ? "현장을 등록했습니다" : "현장 정보를 저장했습니다", desc: r.kept ? KEPT_MESSAGE : f.shortName });
       onClose();
     } catch (e) {
       if (e instanceof CommandError) setErrors(e.fieldErrors);
@@ -216,10 +221,10 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
           <Field label="원청·발주처" htmlFor="sf-client" required error={errors.clientName}>
             <input id="sf-client" className={inputCls} value={f.clientName} onChange={set("clientName")} placeholder="예) ○○건설(주)" />
           </Field>
-          <Field label="공종" htmlFor="sf-work">
+          <Field label="공종" htmlFor="sf-work" error={errors.workType}>
             <input id="sf-work" className={inputCls} value={f.workType} onChange={set("workType")} />
           </Field>
-          <Field label="지역" htmlFor="sf-region">
+          <Field label="지역" htmlFor="sf-region" error={errors.region}>
             <input id="sf-region" className={inputCls} value={f.region} onChange={set("region")} />
           </Field>
           <Field label="상태" htmlFor="sf-status" error={errors.status}>
@@ -300,7 +305,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
           <p className="text-[0.92rem] font-bold">계약 · 실행예산 (원, 부가세 별도)</p>
           <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <MoneyField id="sf-contract" label="원 계약금액" required value={f.contract} onChange={(v) => setF({ ...f, contract: v })} error={errors.contractAmount} />
-            <Field label="계약일" htmlFor="sf-signed">
+            <Field label="계약일" htmlFor="sf-signed" error={errors.signedDate}>
               <input id="sf-signed" type="date" className={inputCls} value={f.signedDate} onChange={set("signedDate")} />
             </Field>
             {COST_CATEGORIES.map((c) => (
@@ -341,7 +346,7 @@ function SiteFormModal({ db, site, onClose }: { db: DemoDB; site: Site | null; o
                 <button type="button" onClick={() => setStages(stages.filter((x) => x.key !== s.key))} className="press grid size-10 place-items-center rounded-lg text-ink-3 hover:bg-err-bg hover:text-err" aria-label={`단계 ${i + 1} 삭제`}>
                   <Trash2 size={16} />
                 </button>
-                {errors[`stages.${i}`] && <p className="col-span-full text-[0.78rem] text-err">{errors[`stages.${i}`]}</p>}
+                {["", ".start", ".end"].map((k) => errors[`stages.${i}${k}`] && <p key={k} className="col-span-full text-[0.78rem] text-err">{errors[`stages.${i}${k}`]}</p>)}
               </div>
             ))}
           </div>
@@ -372,9 +377,12 @@ export function ForecastModal({ db, site, onClose, closeout = false, suggest }: 
   const laborIncurred = f.categories.find((c) => c.category === "labor")?.incurred ?? 0;
   const pendingCosts = db.costEntries.filter((e) => e.siteId === site.id && e.status === "pending");
   const [note, setNote] = useState(!closeout && suggest ? suggest.note : "");
+  const [seen] = useState(() => Object.fromEntries(f.categories.map((c) => [c.category, c.remaining])) as Record<CostCategory, number>);
   const [busy, setBusy] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const nums = Object.fromEntries(COST_CATEGORIES.map((c) => [c, Number.isFinite(toWon(vals[c])) ? toWon(vals[c]) : 0])) as Record<CostCategory, number>;
+  const typed = Object.fromEntries(COST_CATEGORIES.map((c) => [c, Number.isFinite(toWon(vals[c])) ? toWon(vals[c]) : 0])) as Record<CostCategory, number>;
+  // 손대지 않은 항목은 지금 남은 돈으로 저장된다 — 미리보기도 저장 결과와 같게 (D-131)
+  const nums = Object.fromEntries(f.categories.map((c) => [c.category, typed[c.category] === seen[c.category] ? c.remaining : typed[c.category]])) as Record<CostCategory, number>;
   const newRemaining = COST_CATEGORIES.reduce((s, c) => s + nums[c], 0);
   const newEac = f.incurred + newRemaining;
   // 발주처 공제(D-89)는 받지 못하는 돈 — 예상이익 계산과 같게
@@ -386,7 +394,7 @@ export function ForecastModal({ db, site, onClose, closeout = false, suggest }: 
     if (busy) return;
     setBusy(true);
     try {
-      await run("updateForecast", { siteId: site.id, remaining: nums, note, ...(closeout ? { closeout: true } : {}) });
+      await run("updateForecast", { siteId: site.id, remaining: typed, note, seen, confirmed: errors, ...(closeout ? { closeout: true } : {}) });
       toast.push({ tone: "ok", title: closeout ? `${site.shortName} 원가를 마감했습니다` : "잔여예상원가를 다시 잡았습니다", desc: `예상 총원가 ${fmtEok(f.eac)} → ${fmtEok(preview.newEac)} · 예상이익 ${fmtMan(f.expectedProfit)} → ${fmtMan(preview.newProfit)}` });
       onClose();
     } catch (e) {
@@ -482,11 +490,12 @@ export function ProgressModal({ site, onClose }: { site: Site; onClose: () => vo
   const toast = useToast();
   const [pct, setPct] = useState(site.progressPct);
   const [stages, setStages] = useState(site.stages.map((s) => ({ id: s.id, name: s.name, progressPct: s.progressPct })));
+  const [seen] = useState(() => ({ progressPct: site.progressPct, stages: site.stages.map(({ id, progressPct }) => ({ id, progressPct })) }));
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
     try {
-      await run("updateProgress", { siteId: site.id, progressPct: pct, stages: stages.map(({ id, progressPct }) => ({ id, progressPct })) });
+      await run("updateProgress", { siteId: site.id, progressPct: pct, stages: stages.map(({ id, progressPct }) => ({ id, progressPct })), seen });
       toast.push({ tone: "ok", title: "공정률을 저장했습니다", desc: `${site.shortName} ${site.progressPct}% → ${pct}%` });
       onClose();
     } catch (e) {

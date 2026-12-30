@@ -7,7 +7,8 @@ import type { CompanySettings, CostCategory, CostEntry, CostForecast, DemoDB, Fo
 import { DEFAULT_SETTINGS } from "@/lib/domain/types";
 import { entryEacImpact, siteFinancials, snapshotOf } from "@/lib/domain/calc";
 import { CATEGORY_LABEL, COST_CATEGORIES } from "@/lib/domain/labels";
-import { fmtEok, fmtMan, todayIso } from "@/lib/domain/format";
+import { fmtEok, fmtMan, fmtWon, todayIso } from "@/lib/domain/format";
+import { CLASH_MESSAGE, EditMerge, siteSeen, type SiteSeen } from "@/lib/domain/mergeEdit";
 import { stagesWeightedPct, syncStageDone } from "@/lib/domain/schedule";
 import { uid } from "@/lib/domain/ids";
 import { laborEstimate, teamKey } from "@/lib/domain/labor";
@@ -19,6 +20,7 @@ import { CommandError, MAX_AMOUNT, MAX_CONTRACT, claimKey, cleanTeam, clone, tea
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const STATUSES: SiteStatus[] = ["active", "hold", "completed"];
+const STATUS_TEXT: Record<SiteStatus, string> = { active: "진행", hold: "보류", completed: "준공" };
 
 function nonNegInt(v: unknown): v is number {
   return typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= MAX_AMOUNT;
@@ -52,9 +54,73 @@ export interface SaveSiteInput {
   /** ‘준공’으로 바꿀 때 하자보증 준공(인도)일 — 보증 기간은 넣었는데 준공일이 비어 있을 때만 (D-71) */
   warrantyCompletedDate?: string;
   idempotencyKey?: string;
+  /** 수정 창을 연 때의 값 — 그 사이 다른 사람이 바꾼 칸을 옛 값으로 되돌리지 않게 (D-131) */
+  seen?: SiteSeen;
+  /** 이미 보여 준 ‘다른 사람이 바꿨습니다’ 안내 — 보고도 다시 저장하면 내 값으로 */
+  confirmed?: Record<string, string>;
 }
 
-export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
+const plain = (v: string) => (v ? `‘${v}’` : "비어 있음");
+const dots = (v: string) => (v ? v.replace(/-/g, ".") : "비어 있음");
+
+/** 창을 연 사이 다른 사람이 바꾼 칸을 합친다 (D-131) */
+function mergeSiteInput(db: DemoDB, input: SaveSiteInput): { input: SaveSiteInput; kept: string[] } {
+  const site = input.id ? db.sites.find((s) => s.id === input.id) : undefined;
+  const seen = input.seen;
+  if (!site || !seen || typeof seen !== "object") return { input, kept: [] };
+  const now = siteSeen(db, site);
+  const m = new EditMerge(input.confirmed);
+  const person = (id: string) => (id ? (db.users.find((u) => u.id === id)?.name ?? "다른 사람") : "지정 안 함");
+  const text = (k: "name" | "shortName" | "workType" | "region" | "clientName", mine: string) => m.pick(k, typeof mine === "string" ? mine.trim() : mine, seen[k], now[k], plain);
+  const next: SaveSiteInput = {
+    ...input,
+    name: text("name", input.name),
+    shortName: text("shortName", input.shortName),
+    workType: text("workType", input.workType),
+    region: text("region", input.region),
+    clientName: text("clientName", input.clientName),
+    status: m.pick("status", input.status, seen.status, now.status, (v) => `‘${STATUS_TEXT[v]}’`),
+    startDate: m.pick("startDate", input.startDate, seen.startDate, now.startDate, dots),
+    endDate: m.pick("endDate", input.endDate, seen.endDate, now.endDate, dots),
+    managerUserId: m.pick("managerUserId", input.managerUserId ?? now.managerUserId, seen.managerUserId, now.managerUserId, person),
+    fieldUserId: m.pick("fieldUserId", input.fieldUserId ?? now.fieldUserId, seen.fieldUserId, now.fieldUserId, person),
+    contractAmount: m.pick("contractAmount", input.contractAmount, seen.contractAmount, now.contractAmount, fmtWon),
+    signedDate: m.pick("signedDate", input.signedDate ?? "", seen.signedDate, now.signedDate, dots) || undefined,
+    budgets: Object.fromEntries(COST_CATEGORIES.map((c) => [c, m.pick(`budgets.${c}`, input.budgets?.[c], seen.budgets?.[c], now.budgets[c], fmtWon)])) as Record<CostCategory, number>,
+  };
+  if (Array.isArray(input.stages)) {
+    const was = new Map((Array.isArray(seen.stages) ? seen.stages : []).map((s) => [s.id, s]));
+    const cur = new Map(now.stages.map((s) => [s.id, s]));
+    const rows: NonNullable<SaveSiteInput["stages"]> = [];
+    input.stages.forEach((s, i) => {
+      const a = s.id ? was.get(s.id) : undefined;
+      const b = s.id ? cur.get(s.id) : undefined;
+      // 다른 사람이 지운 단계 — 내가 손대지 않았으면 지운 대로 둔다
+      if (a && !b && a.name === s.name.trim() && a.startDate === s.startDate && a.endDate === s.endDate) return void m.kept.push(`stages.${i}`);
+      if (!a || !b) return void rows.push(s);
+      const key = `stages.${i}`;
+      rows.push({
+        ...s,
+        name: m.pick(key, s.name.trim(), a.name, b.name, plain),
+        startDate: m.pick(`${key}.start`, s.startDate, a.startDate, b.startDate, (v) => `시작 ${dots(v)}`),
+        endDate: m.pick(`${key}.end`, s.endDate, a.endDate, b.endDate, (v) => `종료 ${dots(v)}`),
+      });
+    });
+    // 창을 연 뒤 다른 사람이 더한 단계 — 내 목록에 없다고 지우지 않는다
+    const sent = new Set(input.stages.map((s) => s.id));
+    for (const s of site.stages) {
+      if (was.has(s.id) || sent.has(s.id)) continue;
+      m.kept.push(`stage:${s.id}`);
+      rows.push({ id: s.id, name: s.name, startDate: s.startDate, endDate: s.endDate, progressPct: s.progressPct });
+    }
+    next.stages = rows;
+  }
+  if (m.clashed) throw new CommandError(CLASH_MESSAGE, "VALIDATION", m.clashes);
+  return { input: next, kept: m.kept };
+}
+
+export function saveSite(db0: DemoDB, sent: SaveSiteInput, ctx: Ctx) {
+  const { input, kept } = mergeSiteInput(db0, sent);
   const errors: Record<string, string> = {};
   const name = input.name?.trim() ?? "";
   const shortName = input.shortName?.trim() ?? "";
@@ -233,7 +299,7 @@ export function saveSite(db0: DemoDB, input: SaveSiteInput, ctx: Ctx) {
     `/sites/${id}`,
   );
   touch(db, ctx);
-  return { db, result: { siteId: id, created: isNew } };
+  return { db, result: { siteId: id, created: isNew, kept: kept.length } };
 }
 
 // ───────────────────────── 잔여예상원가 재추정 ─────────────────────────
@@ -246,13 +312,24 @@ export interface UpdateForecastInput {
   /** 준공 현장 원가 마감 (D-79) — 월 마감 화면에서 ‘남은 예상원가를 정리’할 때 */
   closeout?: boolean;
   idempotencyKey?: string;
+  /** 창을 연 때의 잔여예상 — 그 사이 현장 비용이 들어와 줄어든 잔여예상을 되돌리지 않게 (같은 돈이 두 번 잡히던 문제 · D-131) */
+  seen?: Partial<Record<CostCategory, number>>;
+  confirmed?: Record<string, string>;
 }
 
 /** 잔여예상 재추정 이력 보관 개수 */
 export const FORECAST_CHANGES_KEEP = 1000;
 
-export function updateForecast(db0: DemoDB, input: UpdateForecastInput, ctx: Ctx) {
-  requireSite(db0, input.siteId);
+export function updateForecast(db0: DemoDB, sent: UpdateForecastInput, ctx: Ctx) {
+  requireSite(db0, sent.siteId);
+  const merge = new EditMerge(sent.confirmed);
+  const nowRemaining = new Map(siteFinancials(db0, sent.siteId).categories.map((c) => [c.category, c.remaining]));
+  // 0은 ‘더 들어갈 돈 없음’이라 그 사이 비용이 들어왔어도 뜻이 같다
+  const input: UpdateForecastInput = {
+    ...sent,
+    remaining: Object.fromEntries(COST_CATEGORIES.map((c) => [c, merge.pick(`remaining.${c}`, sent.remaining?.[c], sent.remaining?.[c] === 0 ? undefined : sent.seen?.[c], nowRemaining.get(c) ?? 0, fmtWon)])) as Record<CostCategory, number>,
+  };
+  if (merge.clashed) throw new CommandError("창을 연 뒤 비용이 들어왔거나 다른 사람이 잔여예상을 바꿨습니다. 표시된 칸을 확인하고 다시 저장해 주세요.", "VALIDATION", merge.clashes);
   const errors: Record<string, string> = {};
   for (const c of COST_CATEGORIES) if (!nonNegInt(input.remaining?.[c])) errors[`remaining.${c}`] = `${CATEGORY_LABEL[c]}: 0 이상 원 단위 정수`;
   if ((input.note ?? "").length > 200) errors.note = "200자 이내";
@@ -293,7 +370,7 @@ export function updateForecast(db0: DemoDB, input: UpdateForecastInput, ctx: Ctx
   }
   log(db, ctx, "forecast", `${site.shortName} ${closeout ? "준공 원가 마감 — 잔여예상원가" : "잔여예상원가 재추정"} ${fmtEok(before.remaining)} → ${fmtEok(after.remaining)} · 예상 총원가 ${fmtEok(before.eac)} → ${fmtEok(after.eac)}`, input.siteId, `/sites/${input.siteId}`);
   touch(db, ctx);
-  return { db, result: { before, after } };
+  return { db, result: { before, after, kept: merge.kept.length } };
 }
 
 // ───────────────────────── 노무비 속도 ‘그대로 두기’ (D-101) ─────────────────────────
@@ -481,6 +558,8 @@ export interface UpdateProgressInput {
   siteId: string;
   progressPct: number;
   stages?: { id: string; progressPct: number }[];
+  /** 창을 연 때의 공정률 — 그 사이 현장 보고가 올린 값을 되돌리지 않게 (D-131) */
+  seen?: { progressPct: number; stages: { id: string; progressPct: number }[] };
 }
 
 export function updateProgress(db0: DemoDB, input: UpdateProgressInput, ctx: Ctx) {
@@ -490,14 +569,16 @@ export function updateProgress(db0: DemoDB, input: UpdateProgressInput, ctx: Ctx
   const db = clone(db0);
   const site = requireSite(db, input.siteId);
   const prev = site.progressPct;
-  site.progressPct = Math.round(input.progressPct);
+  const seenStage = new Map((Array.isArray(input.seen?.stages) ? input.seen.stages : []).map((s) => [s.id, s.progressPct]));
+  // 이 창에서 손대지 않은 값은 지금 값 그대로 (D-131)
+  if (input.seen?.progressPct !== input.progressPct) site.progressPct = Math.round(input.progressPct);
   // 본사가 공정률 창에서 저장하면 값이 같아도 ‘확인한 날’ (D-100 노무비 속도)
   site.progressAt = nowIso(ctx);
   // 0%라고 저장한 것도 ‘기록 있음’ — 활동 이력은 최근 300건만 내려와 오래되면 사라진다 (D-110)
   site.progressSet = true;
   for (const s of input.stages ?? []) {
     const st = site.stages.find((x) => x.id === s.id);
-    if (st) st.progressPct = Math.round(s.progressPct);
+    if (st && seenStage.get(s.id) !== s.progressPct) st.progressPct = Math.round(s.progressPct);
   }
   // 본사가 공정률을 고쳐 100%가 된 단계도 완료일을 남긴다 (준공 보고서 · D-72 점검 반영)
   syncStageDone(site, todayIso(ctx.now));
@@ -512,9 +593,16 @@ export function updateProgress(db0: DemoDB, input: UpdateProgressInput, ctx: Ctx
 
 // ───────────────────────── 회사 설정 ─────────────────────────
 
-export type CompanySettingsInput = Partial<CompanySettings> & { companyName?: string };
+/** teamRateEdits: 고친 팀만 — 다른 사람이 그 사이 정한 다른 팀 단가를 지우지 않게 (D-131) */
+export type CompanySettingsInput = Partial<CompanySettings> & { companyName?: string; teamRateEdits?: { team: string; dayRate: number }[] };
 
-export function setCompanySettings(db0: DemoDB, input: CompanySettingsInput, ctx: Ctx) {
+export function setCompanySettings(db0: DemoDB, sent: CompanySettingsInput, ctx: Ctx) {
+  let input = sent;
+  if (Array.isArray(sent.teamRateEdits)) {
+    const rates = new Map((db0.settings?.teamRates ?? []).map((t) => [t.team.toLowerCase(), t]));
+    for (const t of sent.teamRateEdits) rates.set(String(t?.team ?? "").trim().toLowerCase(), t);
+    input = { ...sent, teamRates: [...rates.values()] };
+  }
   const errors: Record<string, string> = {};
   if (input.costApproval !== undefined && input.costApproval !== "immediate" && input.costApproval !== "review") errors.costApproval = "반영 방식을 선택해주세요.";
   if (input.laborDayRate !== undefined && (!Number.isInteger(input.laborDayRate) || input.laborDayRate < 10_000 || input.laborDayRate > 5_000_000)) errors.laborDayRate = "일당은 1만~500만 원 사이 정수";
@@ -573,6 +661,9 @@ export interface ReviewCostEntryInput {
   /** 승인 시 공무 확정 금액 (견적·세금계산서 기준). 없으면 현장 입력 금액 */
   amount?: number;
   note?: string;
+  /** 확인 창에서 보고 있던 금액·항목 — 그 사이 현장이 고쳤으면 모르고 승인하지 않게 (D-131) */
+  seen?: { amount: number; category: CostCategory };
+  confirmed?: Record<string, string>;
   /** 승인할 때 어느 팀 몫인지 붙이기·고치기 (D-81 · 노무비·외주비) — 빈 값이면 지움 */
   team?: string | null;
 }
@@ -582,6 +673,11 @@ export function reviewCostEntry(db0: DemoDB, input: ReviewCostEntryInput, ctx: C
   const e = db.costEntries.find((x) => x.id === input.entryId);
   if (!e) throw new CommandError("원가 이벤트를 찾을 수 없습니다.", "NOT_FOUND");
   if (e.status !== "pending") throw new CommandError("확인 대기 중인 원가가 아닙니다.", "STATE");
+  if (input.decision === "approve" && input.seen && (input.seen.amount !== e.amount || input.seen.category !== e.category)) {
+    const m = new EditMerge(input.confirmed);
+    m.stale("entry", `${CATEGORY_LABEL[e.category]} ${fmtWon(e.amount)}`);
+    if (m.clashed) throw new CommandError("현장에서 방금 이 비용을 고쳤습니다. 내용을 확인하고 다시 눌러 주세요.", "VALIDATION", m.clashes);
+  }
   if (input.decision === "reject" && !input.note?.trim()) throw new CommandError("반려 사유를 입력해주세요.", "VALIDATION", { note: "필수" });
   const te = teamError(input.team);
   if (te) throw new CommandError(te, "VALIDATION", { team: te });
@@ -638,6 +734,9 @@ export interface WarrantyInput {
   note?: string;
   /** true면 보증 정보를 지운다 */
   clear?: boolean;
+  /** 창을 연 때 저장돼 있던 시각 (없었으면 null) — 그 사이 다른 사람이 바꿨는지 (D-131) */
+  seenAt?: string | null;
+  confirmed?: Record<string, string>;
 }
 
 export function setSiteWarranty(db0: DemoDB, input: WarrantyInput, ctx: Ctx) {
@@ -645,6 +744,12 @@ export function setSiteWarranty(db0: DemoDB, input: WarrantyInput, ctx: Ctx) {
   if (!site0) throw new CommandError("현장을 찾을 수 없습니다.", "NOT_FOUND");
   const db = clone(db0);
   const site = db.sites.find((s) => s.id === input.siteId)!;
+  if (input.seenAt !== undefined && (site.warranty?.setAt ?? null) !== input.seenAt) {
+    const w = site.warranty;
+    const m = new EditMerge(input.confirmed);
+    m.stale("months", w ? `${w.months}개월 · ${w.completedDate ? `준공 ${dots(w.completedDate)}` : "준공 전"}` : "비어 있음");
+    if (m.clashed) throw new CommandError(CLASH_MESSAGE, "VALIDATION", m.clashes);
+  }
   if (input.clear === true) {
     if (!site.warranty) throw new CommandError("지울 하자보증 정보가 없습니다.", "STATE");
     delete site.warranty;

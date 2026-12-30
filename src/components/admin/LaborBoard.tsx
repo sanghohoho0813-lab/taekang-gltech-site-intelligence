@@ -110,13 +110,12 @@ function SiteLabor({ r }: { r: LaborSite }) {
     if (!changed.length) return;
     setBusy(true);
     try {
-      const current = new Map((db.settings?.teamRates ?? []).map((t) => [t.team.toLowerCase(), t]));
-      for (const [team, v] of changed) {
+      const teamRateEdits = changed.map(([team, v]) => {
         const won = manToWon(v);
         if (!Number.isFinite(won) || won < 10_000 || won > 2_000_000) throw new CommandError(`${team} 단가를 확인하세요 — 만 원 단위로 1~200 사이 (23만 5천 원이면 23.5)`);
-        current.set(team.toLowerCase(), { team, dayRate: won });
-      }
-      await run("setCompanySettings", { teamRates: [...current.values()] });
+        return { team, dayRate: won };
+      });
+      await run("setCompanySettings", { teamRateEdits });
       setEdit({});
       toast.push({ tone: "ok", title: "팀 단가를 저장했습니다" });
     } catch (e) {

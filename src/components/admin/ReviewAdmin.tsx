@@ -7,6 +7,7 @@ import type { CostEntry, DemoDB } from "@/lib/domain/types";
 import { CATEGORY_LABEL, IMPACT_LABEL, REASON_LABEL } from "@/lib/domain/labels";
 import { fmtDateTime, fmtMan } from "@/lib/domain/format";
 import { run } from "@/lib/data/store";
+import { CommandError } from "@/lib/data/commands";
 import { userLabel } from "@/lib/data/hooks";
 import { Badge, Button, Card, CardHeader, EmptyState, Field, Notice, cx, inputCls } from "@/components/ui/primitives";
 import { Modal } from "@/components/ui/Modal";
@@ -130,17 +131,22 @@ function ReviewModal({ db, entry, decision, onClose }: { db: DemoDB; entry: Cost
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // 보고 있던 금액·항목 — 그 사이 현장이 고쳤으면 모르고 승인하지 않게 (D-131)
+  const [seen] = useState(() => ({ amount: entry.amount, category: entry.category }));
+  const [clash, setClash] = useState<Record<string, string>>({});
   const site = db.sites.find((s) => s.id === entry.siteId);
   const save = async () => {
     if (busy) return;
     setBusy(true);
     try {
       const n = toWon(amount);
-      await run("reviewCostEntry", { entryId: entry.id, decision, amount: decision === "approve" && Number.isFinite(n) ? n : undefined, note, ...(decision === "approve" && teamable ? { team: team.trim() || null } : {}) });
+      await run("reviewCostEntry", { entryId: entry.id, decision, amount: decision === "approve" && Number.isFinite(n) ? n : undefined, note, seen, confirmed: clash, ...(decision === "approve" && teamable ? { team: team.trim() || null } : {}) });
       toast.push({ tone: "ok", title: decision === "approve" ? "승인 — 손익에 반영했습니다" : "반려했습니다", desc: `${site?.shortName} ${CATEGORY_LABEL[entry.category]}` });
       onClose();
     } catch (e) {
-      setError(e instanceof Error ? e.message : "실패");
+      const changed = e instanceof CommandError ? e.fieldErrors.entry : undefined;
+      setClash(changed ? { entry: changed } : {});
+      setError(changed ?? (e instanceof Error ? e.message : "실패"));
     } finally {
       setBusy(false);
     }

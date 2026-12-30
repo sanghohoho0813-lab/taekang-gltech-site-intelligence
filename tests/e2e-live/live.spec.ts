@@ -1423,6 +1423,30 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     for (const c of [anonCtx, partner.context(), field.context(), hq.context()]) await c.close();
   });
 
+  test("보고를 쓰는 도중 로그인이 풀릴 때(D-131): 다시 로그인하면 쓰던 보고를 그 질문부터 이어서", async ({ browser }) => {
+    const page = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
+    await page.goto("/field/report");
+    await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", "work");
+    const chip = page.getByTestId("work-chip").first();
+    await chip.click();
+    const picked = (await chip.innerText()).trim();
+    await page.getByTestId("easy-next").click();
+    await expect(page.getByTestId("easy-report")).not.toHaveAttribute("data-step", "work");
+    const step = await page.getByTestId("easy-report").getAttribute("data-step");
+    await page.context().clearCookies();
+    await page.waitForURL((u) => u.pathname === "/login", { timeout: 20_000 });
+    await page.locator("#l-email").fill(FIELD.email);
+    await page.locator("#l-pw").fill(FIELD.password);
+    await page.getByTestId("login-submit").click();
+    // 보던 화면으로 돌아온다
+    await page.waitForURL((u) => u.pathname === "/field/report");
+    await page.getByTestId("resume-yes").click();
+    await expect(page.getByTestId("easy-report")).toHaveAttribute("data-step", step!);
+    await page.getByRole("button", { name: "이전", exact: true }).click();
+    await expect(page.getByTestId("work-chip").filter({ hasText: picked }).first()).toHaveAttribute("aria-pressed", "true");
+    await page.context().close();
+  });
+
   test("비활성화하면 그 사람의 로그인이 즉시 끊긴다", async ({ browser }) => {
     const field = await login(browser, FIELD.email, FIELD.password, { width: 390, height: 844 });
     expect((await field.request.get("/api/state")).status()).toBe(200);
@@ -1570,6 +1594,54 @@ test.describe.serial("LIVE 운영 시작 흐름", () => {
     await expect(share).toHaveAttribute("data-state", "revoked");
     await expect(anon.getByTestId("report-body")).toHaveCount(0);
     for (const c of [anonCtx, partner.context(), hq.context()]) await c.close();
+  });
+
+  test("두 사람이 같은 현장을 고칠 때(D-131): 내가 안 고친 칸은 그 사이 바뀐 값을 지키고, 둘 다 고친 칸은 지금 값을 보여 주고 한 번 더", async ({ browser }) => {
+    const page = await login(browser, CEO.email, CEO.password);
+    const other = await login(browser, CEO.email, CEO.password);
+    const st = async () => (await (await other.request.get("/api/state")).json()).db;
+    const contract = async () => (await st()).contracts.find((c: { siteId: string }) => c.siteId === siteId).contractAmount as number;
+    const first = await contract();
+    const region = (await st()).sites.find((x: { id: string }) => x.id === siteId).region as string;
+    /** 다른 자리(다른 로그인)에서 계약금액을 바꿔 저장한다 */
+    const change = async (won: string) => {
+      await other.goto("/admin?tab=sites");
+      await other.getByTestId("admin-site-row").filter({ hasText: "물류센터" }).getByTestId("site-edit").click();
+      await other.locator("#sf-contract").fill(won);
+      await other.getByTestId("site-save").click();
+      await expect(other.getByTestId("site-form")).toHaveCount(0);
+    };
+    const open = async () => {
+      await page.goto("/admin?tab=sites");
+      await page.getByTestId("admin-site-row").filter({ hasText: "물류센터" }).getByTestId("site-edit").click();
+      await expect(page.getByTestId("site-form")).toBeVisible();
+    };
+    // ① 창을 열어 둔 사이 계약금액이 바뀌었다 — 지역만 고쳐 저장해도 계약금액은 그대로
+    await open();
+    await change("8억 5천만");
+    await page.locator("#sf-region").fill("경기 이천");
+    await page.getByTestId("site-save").click();
+    await expect(page.getByTestId("site-form")).toHaveCount(0);
+    expect(await contract()).toBe(850_000_000);
+    expect((await st()).sites.find((x: { id: string }) => x.id === siteId).region).toBe("경기 이천");
+    // ② 둘 다 계약금액을 고쳤다 — 저장하지 않고 지금 값을 보여 준다. 보고 다시 누르면 내 값
+    await open();
+    await change("8억 7천만");
+    await page.locator("#sf-contract").fill("8억 2천만");
+    await page.getByTestId("site-save").click();
+    await expect(page.getByTestId("site-form")).toContainText("지금은 870,000,000원");
+    expect(await contract()).toBe(870_000_000);
+    await page.getByTestId("site-save").click();
+    await expect(page.getByTestId("site-form")).toHaveCount(0);
+    expect(await contract()).toBe(820_000_000);
+    // 다음 시험을 위해 처음 값으로
+    await open();
+    await page.locator("#sf-contract").fill(String(first));
+    await page.locator("#sf-region").fill(region);
+    await page.getByTestId("site-save").click();
+    await expect(page.getByTestId("site-form")).toHaveCount(0);
+    expect(await contract()).toBe(first);
+    for (const p of [page, other]) await p.context().close();
   });
 
   // 현장 상태를 바꾸므로 맨 끝에 (D-71)
